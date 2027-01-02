@@ -7,7 +7,7 @@ import { deviceCockpitServiceStatus } from '../device-service-contract.ts'
 export const deviceCockpitStateWatch = defineOperation({
   id: 'deviceCockpit.state.watch',
   kind: 'subscription',
-  exposure: ['ui'],
+  exposure: ['default'],
   onGenerationChange: 'restart',
   description: 'The device state now, then again after every change.',
   input: Schema.Struct({}),
@@ -18,7 +18,7 @@ export const deviceCockpitStateWatch = defineOperation({
 export const deviceCockpitStateRefresh = defineOperation({
   id: 'deviceCockpit.state.refresh',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'List devices again and refresh the service state. Runs only when the person opens or refreshes the device screens.',
   input: Schema.Struct({}),
   output: DeviceCockpitState,

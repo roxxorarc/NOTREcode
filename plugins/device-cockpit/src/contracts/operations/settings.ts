@@ -6,7 +6,7 @@ import { DeviceCockpitSettings, DeviceCockpitSettingsPatch } from '../../domain/
 export const deviceCockpitSettingsRead = defineOperation({
   id: 'deviceCockpit.settings.read',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Read the Device Cockpit settings.',
   input: Schema.Struct({}),
   output: DeviceCockpitSettings,
@@ -16,7 +16,7 @@ export const deviceCockpitSettingsRead = defineOperation({
 export const deviceCockpitSettingsSave = defineOperation({
   id: 'deviceCockpit.settings.save',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Save a patch of Device Cockpit settings. Runs only when the person asked.',
   input: DeviceCockpitSettingsPatch,
   output: DeviceCockpitSettings,

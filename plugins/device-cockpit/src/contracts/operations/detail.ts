@@ -6,7 +6,7 @@ import { DeviceCockpitOperationError } from '../../domain/device-errors.ts'
 export const deviceCockpitDetailRead = defineOperation({
   id: 'deviceCockpit.detail.read',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Read the settings detail of an open device.',
   input: DeviceTargetRequest,
   output: DeviceDetail,

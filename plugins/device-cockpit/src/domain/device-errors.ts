@@ -117,9 +117,6 @@ export const DeviceCockpitOperationError = Schema.Union([
 ])
 export type DeviceCockpitOperationError = typeof DeviceCockpitOperationError.Type
 
-export const personOnlyError = () =>
-  new DeviceCockpitPersonOnly({ message: 'Only a person can use the Device panel. Agents use the device tools when agent access is on.' })
-
 export const devicesOffError = () => new DevicesOff({ message: 'Devices are off. Enable Use devices in Device settings before using the device tools.' })
 
 export const agentAccessOffError = () =>

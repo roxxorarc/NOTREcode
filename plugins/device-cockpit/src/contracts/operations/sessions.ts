@@ -6,7 +6,7 @@ import { DeviceSession } from '../../domain/device-state.ts'
 export const deviceCockpitOpen = defineOperation({
   id: 'deviceCockpit.open',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Open a device in a thread, starting it first when powered off. Runs only when the person asked.',
   input: OpenDeviceRequest,
   output: DeviceSession,
@@ -16,7 +16,7 @@ export const deviceCockpitOpen = defineOperation({
 export const deviceCockpitClose = defineOperation({
   id: 'deviceCockpit.close',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Close device sessions in a thread, optionally powering the device off. Runs only when the person asked.',
   input: CloseDeviceRequest,
   output: CloseDeviceResult,
@@ -26,7 +26,7 @@ export const deviceCockpitClose = defineOperation({
 export const deviceCockpitShutdown = defineOperation({
   id: 'deviceCockpit.shutdown',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Power off a device and close every session using it. Runs only when the person asked.',
   input: ShutDownDeviceRequest,
   output: ShutDownDeviceResult,

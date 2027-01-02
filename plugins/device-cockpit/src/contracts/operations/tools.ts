@@ -6,7 +6,7 @@ import { DeviceToolCancelResult, DeviceToolInstallResult, DeviceToolName, Device
 export const deviceCockpitToolsPlan = defineOperation({
   id: 'deviceCockpit.tools.plan',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'The tools Device Cockpit can install, with versions, sources, sizes and destinations.',
   input: Schema.Struct({}),
   output: DeviceToolPlan,
@@ -16,7 +16,7 @@ export const deviceCockpitToolsPlan = defineOperation({
 export const deviceCockpitToolsInstall = defineOperation({
   id: 'deviceCockpit.tools.install',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Install one outside tool. Runs only when the person confirms with true.',
   input: Schema.Struct({ tool: DeviceToolName, confirm: Schema.Literal(true) }),
   output: DeviceToolInstallResult,
@@ -26,7 +26,7 @@ export const deviceCockpitToolsInstall = defineOperation({
 export const deviceCockpitToolsCancel = defineOperation({
   id: 'deviceCockpit.tools.cancel',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Stop an install of an outside program that is in progress. Runs only when the person asked.',
   input: Schema.Struct({ tool: DeviceToolName }),
   output: DeviceToolCancelResult,

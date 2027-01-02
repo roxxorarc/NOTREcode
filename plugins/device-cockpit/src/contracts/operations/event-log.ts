@@ -6,7 +6,7 @@ import { DeviceEventLog } from '../../domain/device-info.ts'
 export const deviceCockpitEventLogWatch = defineOperation({
   id: 'deviceCockpit.eventLog.watch',
   kind: 'subscription',
-  exposure: ['ui'],
+  exposure: ['default'],
   onGenerationChange: 'restart',
   description: 'The newest 100 iOS device events, then again after changes.',
   input: DeviceTargetRequest,

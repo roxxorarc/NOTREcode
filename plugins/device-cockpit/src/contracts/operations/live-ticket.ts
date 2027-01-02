@@ -5,7 +5,7 @@ import { LiveTicket, LiveTicketRequest } from '../../domain/device-live.ts'
 export const deviceCockpitLiveTicket = defineOperation({
   id: 'deviceCockpit.live.ticket',
   kind: 'mutation',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Ask for a short-lived live video ticket bound to a thread and device. Runs only when a live screen opens.',
   input: LiveTicketRequest,
   output: LiveTicket,

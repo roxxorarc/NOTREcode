@@ -5,7 +5,7 @@ import { DeviceCockpitOperationError } from '../../domain/device-errors.ts'
 export const deviceCockpitLiveVideo = defineOperation({
   id: 'deviceCockpit.live.video',
   kind: 'stream',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'The framed live video of a device, read with a live ticket.',
   input: Schema.Struct({ ticket: Schema.NonEmptyString }),
   output: Schema.Uint8Array,

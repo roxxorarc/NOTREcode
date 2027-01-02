@@ -6,7 +6,7 @@ import { AccessibilitySnapshot } from '../../domain/device-info.ts'
 export const deviceCockpitAccessibilityRead = defineOperation({
   id: 'deviceCockpit.accessibility.read',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Read the accessibility elements of an open device.',
   input: DeviceTargetRequest,
   output: AccessibilitySnapshot,

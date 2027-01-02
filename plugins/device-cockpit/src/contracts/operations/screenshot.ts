@@ -6,7 +6,7 @@ import { DeviceCockpitOperationError } from '../../domain/device-errors.ts'
 export const deviceCockpitScreenshot = defineOperation({
   id: 'deviceCockpit.screenshot',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Capture a PNG screenshot of an open device.',
   input: DeviceTargetRequest,
   output: Schema.Uint8Array,

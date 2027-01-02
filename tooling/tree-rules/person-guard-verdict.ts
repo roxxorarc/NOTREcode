@@ -31,7 +31,6 @@ const frozen: ReadonlyMap<string, number> = new Map([
   ['plugins/chat-bridge/src/guests.ts', 1],
   ['plugins/config/src/service.ts', 1],
   ['plugins/delegation/src/plugin.ts', 1],
-  ['plugins/device-cockpit/src/server/person-guard.ts', 2],
   ['plugins/drop/src/plugin.ts', 1],
   ['plugins/fleet/src/host-connect.ts', 1],
   ['plugins/goals/src/plugin.ts', 6],

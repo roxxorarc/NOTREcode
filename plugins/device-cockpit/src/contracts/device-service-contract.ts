@@ -6,7 +6,7 @@ import { DeviceServiceStatus } from '../domain/device-service.ts'
 export const deviceCockpitServiceStatus = defineOperation({
   id: 'deviceCockpit.service.status',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   description: 'Whether the device service is available and what it is doing. Read-only.',
   input: Schema.Struct({}),
   output: DeviceServiceStatus,

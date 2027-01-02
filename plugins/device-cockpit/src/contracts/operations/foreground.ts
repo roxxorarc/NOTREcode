@@ -6,7 +6,7 @@ import { DeviceForegroundApp } from '../../domain/device-info.ts'
 export const deviceCockpitForegroundWatch = defineOperation({
   id: 'deviceCockpit.foreground.watch',
   kind: 'subscription',
-  exposure: ['ui'],
+  exposure: ['default'],
   onGenerationChange: 'restart',
   description: 'The foreground app of an open device, then again after changes.',
   input: DeviceTargetRequest,

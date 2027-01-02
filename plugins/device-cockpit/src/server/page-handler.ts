@@ -3,7 +3,7 @@ import type { AnyOperation, OperationDef } from '@notrecode/kernel/operation'
 import { Effect, Schema, Stream } from 'effect'
 import type { DeviceCockpitOperationError } from '../domain/device-errors.ts'
 import { DeviceInputInvalid } from '../domain/device-errors.ts'
-import { guardPerson, guardPersonOrServiceStream, guardPersonStream } from './person-guard.ts'
+import { DevicePersonGate } from './person-guard.ts'
 
 export interface UnaryPageHandlerEntry<R = never> {
   readonly kind: 'unary'
@@ -28,10 +28,15 @@ export const decodePageInput = <I>(
 ): Effect.Effect<I, DeviceInputInvalid> =>
   Schema.decodeUnknownEffect(operation.input)(input).pipe(Effect.mapError(() => new DeviceInputInvalid({ message: `Invalid input for ${operation.id}.` })))
 
-export const unaryEntry = <I, O>(operation: UnaryOperation<I, O>, run: (input: I) => Effect.Effect<O, DeviceCockpitOperationError>): UnaryPageHandlerEntry => ({
+/** A unary page call; `viewerOf` names the live session of a step that tells the owner once per session. */
+export const unaryEntry = <I, O>(
+  operation: UnaryOperation<I, O>,
+  run: (input: I) => Effect.Effect<O, DeviceCockpitOperationError>,
+  viewerOf?: (input: I) => string | undefined,
+): UnaryPageHandlerEntry => ({
   kind: 'unary',
   operation,
-  invoke: input => guardPerson(Effect.flatMap(decodePageInput(operation, input), decoded => run(decoded))),
+  invoke: input => DevicePersonGate.guardUnary(operation.id, decodePageInput(operation, input), run, viewerOf),
 })
 
 export const streamEntry = <I, O>(
@@ -40,7 +45,7 @@ export const streamEntry = <I, O>(
 ): StreamPageHandlerEntry => ({
   kind: 'stream',
   operation,
-  stream: input => guardPersonStream(Stream.unwrap(Effect.map(decodePageInput(operation, input), decoded => run(decoded)))),
+  stream: input => DevicePersonGate.guardStream(operation.id, Stream.unwrap(Effect.map(decodePageInput(operation, input), decoded => run(decoded)))),
 })
 
 export const serviceStreamEntry = <I, O>(
@@ -49,5 +54,5 @@ export const serviceStreamEntry = <I, O>(
 ): StreamPageHandlerEntry => ({
   kind: 'stream',
   operation,
-  stream: input => guardPersonOrServiceStream(Stream.unwrap(Effect.map(decodePageInput(operation, input), decoded => run(decoded)))),
+  stream: input => DevicePersonGate.guardServiceStream(operation.id, Stream.unwrap(Effect.map(decodePageInput(operation, input), decoded => run(decoded)))),
 })
