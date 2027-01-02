@@ -154,7 +154,8 @@ const styles = {
     phone: { paddingInline: 2 },
   }),
   cardQuota: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, width: '100%', paddingBlock: 0.5 }),
-  signInLine: css.class({ fontSize: '2xs', color: 'fg-muted', '&[data-when="passed"]': { color: 'warning-ink' } }),
+  // A passed sign-in reads in the same red as the dot and the word `Signed out` beside it.
+  signInLine: css.class({ fontSize: '2xs', color: 'fg-muted', '&[data-when="passed"]': { color: 'danger-ink' } }),
   window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, width: '100%', fontVariantNumeric: 'tabular-nums' }),
   windowHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, fontSize: 'xs' }),
   windowLabel: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),

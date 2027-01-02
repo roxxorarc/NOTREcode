@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { accountsAdopt, accountsDetect, accountsQuota, accountsStatus } from '../src/contracts.ts'
 import { entries } from '../src/exposures.ts'
+import { signInEndWords } from '../src/sign-in-end-date.ts'
 
 /**
  * The text `notre accounts status`, `quota`, `detect` and `adopt` print without `--json`, from the `render` each one
@@ -33,9 +34,12 @@ describe('accounts reads print text', () => {
   it('status names when a CLI sign-in ends, says unknown without a date, and says neither for a key', () => {
     const signedIn = { account: 'sample', state: 'authenticated', method: 'claude.ai', detail: 'signed in', checkedAt } as const
     const first = 'sample\tauthenticated (claude.ai) — signed in'
-    const endsAt = Date.UTC(2026, 11, 27, 1, 25, 14)
-    assert.deepStrictEqual(textOf(accountsStatus.id, { ...signedIn, signInEndsAt: endsAt }), [first, 'sign in again before 2026-12-27T01:25:14.000Z'])
-    assert.deepStrictEqual(textOf(accountsStatus.id, { ...signedIn, signInEndsAt: null }), [first, 'when this sign-in ends: unknown'])
+    // The op sets the words from its end and check time (the CLI's one rule, `signInEndWords`); this check is 17 Dec 2026.
+    const worded = (signInEndsAt: number | null) => ({ ...signedIn, signInEndsAt, signInWords: signInEndWords(signInEndsAt, checkedAt) ?? undefined })
+    assert.deepStrictEqual(textOf(accountsStatus.id, worded(Date.UTC(2026, 11, 20, 9, 30))), [first, 'Sign-in ends 2026-12-20 09:30'])
+    assert.deepStrictEqual(textOf(accountsStatus.id, worded(Date.UTC(2027, 0, 20, 9, 30))), [first, 'sign in again before 2027-01-20 09:30'])
+    assert.deepStrictEqual(textOf(accountsStatus.id, worded(Date.UTC(2026, 11, 16))), [first, 'Signed out 2026-12-16'])
+    assert.deepStrictEqual(textOf(accountsStatus.id, worded(null)), [first, 'when this sign-in ends: unknown'])
     assert.deepStrictEqual(textOf(accountsStatus.id, { ...signedIn, method: 'api-key' }), ['sample\tauthenticated (api-key) — signed in'])
   })
 

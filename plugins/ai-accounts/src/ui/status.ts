@@ -2122,7 +2122,8 @@ export const AccountStatusNoDeps = StatusDef.make({
     const overflowWords = folded.length === 1 ? '1 more account, no room in the bar' : `${folded.length} more accounts, no room in the bar`
     const mark = (each: Chip) => chipMark(h, each)
     const shortNames = shortNamesOf(model.chips)
-    const chipLabel = (each: Chip) => (model.prefs.shortNames ? (shortNames.get(each.id) ?? '') : each.name)
+    // A signed-out account's chip names it in full: its initials would read as a code, and the words say `sign in` beside it.
+    const chipLabel = (each: Chip) => (model.prefs.shortNames && !each.signedOut ? (shortNames.get(each.id) ?? '') : each.name)
     const chipKeys = listed.map(each => {
       const { words, reset, metered } = QuotaSummary.segment(quotaOf(each), model.now)
       const key = JSON.stringify([model.prefs.shortNames, chipLabel(each), each.kind, each.inUse, each.working, words, reset, metered])

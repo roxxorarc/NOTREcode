@@ -266,7 +266,7 @@ const claudeDriver: Driver = {
   statusUnknown: '',
   namesSignInEnd: true,
   login: ['auth', 'login'],
-  loginNote: 'Opens the Claude sign-in page; add --console to bill an Anthropic Console organization instead of the subscription.',
+  loginNote: 'Opens the Claude sign-in page.',
   quota: {
     args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
     stdin: [JSON.stringify({ type: 'control_request', request_id: usageRequestId, request: { subtype: 'get_usage' } })],

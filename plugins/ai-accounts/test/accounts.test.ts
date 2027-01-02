@@ -754,7 +754,7 @@ describe('fresh readings without probe processes', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('select re-reads only stale accounts: never read, past the TTL, or past a window reset; an exhausted one waits for its hold, then is read again', () =>
+  it.effect('select re-reads only stale accounts: never read, past the TTL, or past a window reset; never an exhausted one', () =>
     Effect.gen(function* () {
       const { spans, tracer } = recordingTracer()
       const { kernel } = yield* accountsKernel({ accounts: { quotaTtlMs: 10 * minute, statusTtlMs: 10 * minute } })
@@ -778,8 +778,7 @@ describe('fresh readings without probe processes', () => {
       yield* observe('never', 25)
       yield* TestClock.adjust(5 * minute)
       yield* select
-      // The held account has no reading at all: its quota is read once the hold allows the next reading, as for any account.
-      assert.sameMembers(readAccounts(spans), ['fresh', 'never', 'spent'])
+      assert.sameMembers(readAccounts(spans), ['fresh', 'never'])
     }),
   )
 
@@ -1406,7 +1405,7 @@ describe('when a sign-in ends', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('a date that has passed while turns still run is kept, so the account says its sign-in ended', () =>
+  it.live('a passed date stays until a turn proves the sign-in, and that proof drops it', () =>
     Effect.gen(function* () {
       const where = yield* scratch
       const { kernel } = yield* accountsKernel({
@@ -1414,13 +1413,16 @@ describe('when a sign-in ends', () => {
       })
       yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
       assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'cc-1' })).signInEndsAt, Date.UTC(2020, 0, 1))
+      // Unproven, the passed end stays, so the card says the sign-in ended.
+      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.signInEndsAt, Date.UTC(2020, 0, 1))
       yield* kernel.invoke(accountsObserveRateLimits, {
         account: 'cc-1',
         windows: [{ id: 'five_hour', usedPercent: 10, resetsAt: null, status: 'allowed' }],
       })
+      // A turn that succeeds proves a sign-in that is not the ended one: the passed date goes, so the card stops saying Signed out.
       const auth = (yield* kernel.invoke(accountsList, {}))[0]?.auth
       assert.strictEqual(auth?.state, 'authenticated')
-      assert.strictEqual(auth?.signInEndsAt, Date.UTC(2020, 0, 1), 'the passed end stays on the account, so its card can say the sign-in ended')
+      assert.strictEqual(auth?.signInEndsAt, undefined)
     }),
   )
 })

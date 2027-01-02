@@ -63,9 +63,8 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{account}\t{state}[[ ({method})]][[ — {detail}]]',
-        // Only a signed-in CLI has a sign-in to end; a key is not one.
-        '[[{state|map:authenticated=yes,*=|guard}sign in again before {signInEndsAt|time}]]',
-        '[[{state|map:authenticated=yes,*=|guard}{method|map:api-key=,github-token=,*=yes|guard}when this sign-in ends: {signInEndsAt|missing:unknown}]]',
+        // Only a signed-in CLI has a sign-in to end; a key is not one. The words come from the op, one rule for every surface.
+        '[[{signInWords}]]',
       ],
     },
   },

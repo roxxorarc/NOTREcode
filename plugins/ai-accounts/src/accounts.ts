@@ -207,8 +207,9 @@ const expiringOf = (state: AccountState, now: number): Candidate['expiring'] => 
   )
   const least = ends.toSorted((left, right) => left.remainingPercent - right.remainingPercent || left.endsAt - right.endsAt)[0]
   if (least === undefined) return null
+  // A sign-in end that passed names no time ahead: it must not win the account a priority it does not have.
   const signInEndsAt = SignInEndDate.kept(state.auth).signInEndsAt ?? null
-  return signInEndsAt === null ? least : { ...least, endsAt: Math.min(least.endsAt, signInEndsAt) }
+  return signInEndsAt === null || signInEndsAt <= now ? least : { ...least, endsAt: Math.min(least.endsAt, signInEndsAt) }
 }
 
 export interface AccountsDeps {
@@ -1636,7 +1637,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       method: state.auth?.method ?? null,
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
       ...identityOf(state.auth),
-      ...SignInEndDate.kept(state.auth),
+      ...SignInEndDate.proven(state.auth, now),
       checkedAt: now,
     })
     yield* signalSignedIn()
@@ -1712,17 +1713,24 @@ export const makeAccounts = (deps: AccountsDeps) => {
         ? stored.account.host === localHost && (MistralCredit.bills(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaStaleFrom = Math.min(quotaStaleAt(quota, interval), held ? Number.POSITIVE_INFINITY : proofEndsAt(stored.account, quota, now))
-    // A refusal hold is lifted by a fresh reading, so it is read at the same interval as any other reading.
-    const quotaDue = readable && !signedOut && (behindLanes || quotaStaleFrom <= now)
+    // A refusal hold is lifted only by a reading that can speak of it: one with plan windows (a Codex account's). A reading
+    // that names none keeps the hold to its own end, as main always did.
+    const speaksOfHold = quota !== null && quota.windows.some(window => planKinds.has(window.kind))
+    const quotaDue = readable && !signedOut && (behindLanes || ((!waitsForHold || speaksOfHold) && quotaStaleFrom <= now))
     // A hold no reading speaks for keeps the status reads waiting; the quota reading still runs, as it can lift the hold (null: no known end).
     const heldUntil = waitsForHold
       ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null))
       : undefined
     // A spent account reads its quota on the slow interval and nothing else: no status check is what lifts a spend.
     const frozen = held && !behindLanes && !laned
-    const quotaAt = readable && !nobody && state.auth?.state !== 'unauthenticated' ? quotaStaleFrom : Number.POSITIVE_INFINITY
+    const quotaAt =
+      readable && !nobody && state.auth?.state !== 'unauthenticated' && (!waitsForHold || speaksOfHold) ? quotaStaleFrom : Number.POSITIVE_INFINITY
     // A held account wakes for its hold's end or for its next reading, whichever is first.
-    const dueAt = waitsForHold ? Math.max(now, Math.min(heldUntil ?? now, quotaAt)) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
+    const dueAt = waitsForHold
+      ? Math.max(now, Math.min(heldUntil ?? now, quotaAt))
+      : behindLanes
+        ? now
+        : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
     // The question for the end date goes along with the next refresh, so it moves no reading's time.
     return { status: statusDue && !frozen, quota: quotaDue, signInEnd: signInEndAskAt(stored.account, state.auth, now) <= now, dueAt }
   }
@@ -1780,7 +1788,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   : 'signed in (its CLI answered a usage read)',
             ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
             ...identityOf(state.auth),
-            ...SignInEndDate.kept(state.auth),
+            ...SignInEndDate.proven(state.auth, read.success.checkedAt),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()

@@ -159,7 +159,7 @@ const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) =>
   h.dd.class(styles.factValue).children(value),
 ]
 
-const signInWords = { authenticated: 'Signed in', unverified: 'Key unverified', unauthenticated: 'Sign-in expired', unknown: 'Unconfirmed' } as const
+const signInWords = { authenticated: 'Signed in', unverified: 'Key unverified', unauthenticated: 'Signed out', unknown: 'Unconfirmed' } as const
 
 /** What the guard's state means for the account's turns: only `trusted` and `managed` run the hook. */
 const guardWords = {

@@ -63,7 +63,7 @@ describe('a quota card says when its sign-in ends', () => {
       const scene = yield* HtmlScene.make(QuotaViewNoDeps, {})
       const s = scene.subscription(Subscription.keyOf('quota', [0]), QuotaViewMessage.Loaded({ answer, accounts: [past], now }))
       s.expect(card('past')).toExist()
-      s.expect(signInLine('past')).toHaveText('Signed out')
+      s.expect(signInLine('past')).toHaveText(/^Signed out /)
       s.expect(signInLine('past')).toHaveAttribute('data-when', 'passed')
     }),
   )

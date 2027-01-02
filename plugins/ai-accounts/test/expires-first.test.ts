@@ -67,6 +67,27 @@ describe('the expires-first account order', () => {
     }),
   )
 
+  it.effect('gives a sign-in end that already passed no priority', () =>
+    Effect.gen(function* () {
+      const where = yield* scratch
+      const { kernel } = yield* accountsKernel({
+        accounts: {
+          probeOnSelect: false,
+          strategy: 'expires-first',
+          cli: fakeCli(where.fakeCli, { 'cc-passed': { loggedIn: true, loginExpiresAt: new Date(10 * hour).toISOString() } }),
+        },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-lasting', kind: 'claude', priority: 0 })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-passed', kind: 'claude', priority: 1 })
+      yield* week(kernel, 'cc-lasting', 50, 100 * hour)
+      yield* week(kernel, 'cc-passed', 60, 100 * hour)
+      yield* kernel.invoke(accountsStatus, { account: 'cc-passed' })
+      yield* TestClock.adjust(11 * hour)
+      // Its end passed an hour ago: it names no time ahead, so it must not read as lost in the last hour.
+      assert.strictEqual(yield* picked(kernel), 'cc-lasting')
+    }),
+  )
+
   it.effect('keeps a thread on the account whose cache still holds it', () =>
     Effect.gen(function* () {
       const kernel = yield* accountsOf('expires-first')

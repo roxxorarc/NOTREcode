@@ -153,7 +153,7 @@ describe('AI accounts panel', () => {
         .toExist()
         // A signed-out account says so in words; a healthy one says nothing beside its windows.
         .expect(Locator.inside(Locator.attr('data-account-row', 'home'), Locator.attr('data-part', 'account-state')))
-        .toHaveText('Sign-in expired')
+        .toHaveText('Signed out')
         .expect(Locator.inside(Locator.attr('data-account-row', 'work'), Locator.attr('data-part', 'account-state')))
         .toHaveText('')
         .expect(Locator.text('Built-in provider'))
@@ -183,7 +183,7 @@ describe('AI accounts panel', () => {
       const s = yield* fresh()
       s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [out], now: readAt, focus: '' }))
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
-        .toHaveText('Sign-in expired')
+        .toHaveText('Signed out')
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
         .toHaveAttribute('data-tip', 'Not logged in')
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.text('Not logged in')))

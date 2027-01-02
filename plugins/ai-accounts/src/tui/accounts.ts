@@ -7,6 +7,7 @@ const AuthStatus = Schema.Struct({
   method: Schema.NullOr(Schema.String),
   detail: Schema.String,
   signInEndsAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  signInWords: Schema.optionalKey(Schema.String),
   checkedAt: Schema.Int,
 })
 
@@ -125,9 +126,7 @@ const statusText = (output: Schema.Json): string => {
     `${status.account} · ${state.text}${status.method === null ? '' : ` · ${status.method}`}`,
     '',
     status.detail,
-    ...(status.state !== 'authenticated' || status.signInEndsAt === undefined
-      ? []
-      : [status.signInEndsAt === null ? 'when this sign-in ends: unknown' : `sign in again before ${moment(status.signInEndsAt)}`]),
+    ...(status.state !== 'authenticated' || status.signInWords === undefined ? [] : [status.signInWords]),
     `checked ${moment(status.checkedAt)}`,
     ...(status.state === 'authenticated' ? [] : ['l shows the command that signs it in · a adopts the logins already on this machine']),
   ].join('\n')

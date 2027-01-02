@@ -152,6 +152,7 @@ import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { agentNames, answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
 import { adoptRuntimes } from './adopt-runtimes.ts'
 import { signInEndNotices } from './sign-in-end-notice.ts'
+import { signInEndWords } from './sign-in-end-date.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeProbeStore, probeMigrations } from './version-probe-store.ts'
@@ -2117,7 +2118,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
         contribute(accountsDeclare).impl({ name: 'sqlite', run: input => accounts.declare(input) }),
         contribute(accountsSignIn).impl({ name: 'cli', run: input => accounts.login(input) }),
-        contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
+        contribute(accountsStatus).impl({
+          name: 'cli',
+          run: input =>
+            accounts.status(input.account).pipe(
+              Effect.map(status => {
+                const words = signInEndWords(status.signInEndsAt, status.checkedAt)
+                return words === null || status.state !== 'authenticated' ? status : { ...status, signInWords: words }
+              }),
+            ),
+        }),
         contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
         ...guardHookContributions(store),

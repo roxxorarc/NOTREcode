@@ -92,7 +92,8 @@ const wordsOf = (options: {
   const shortDayOf = format(options.timeZone, { weekday: 'short', day: 'numeric', month: 'short' })
   const timeOf = format(options.timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const latest = `${shortDayOf(notice.endsAt)}, ${timeOf(notice.endsAt)}`
-  if (now >= notice.endsAt) return { title: `Sign in to ${name} again`, body: `Sign-in was due to end on ${latest}. Sign in again in Settings › Accounts.` }
+  const dayOf = format(options.timeZone, { month: 'short', day: 'numeric' })
+  if (now >= notice.endsAt) return { title: `Sign in to ${name} again`, body: `Signed out ${dayOf(notice.endsAt)}. Sign in again in Settings › Accounts.` }
   return { title: `${name} will be signed out by ${latest}`, body: 'It still works, but could stop sooner.' }
 }
 

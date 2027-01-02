@@ -6,6 +6,7 @@ import { type Brand, BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Link } from '@notrecode/web-plugin/link'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
+import { signInWhen } from '../sign-in-end-date.ts'
 import { type AccountKind, type AccountView, noLocalProfile } from '../contracts.ts'
 import { QuotaLanes } from '../quota-lanes.ts'
 import type { AccountModelRow } from '../panel-contracts.ts'
@@ -68,18 +69,30 @@ const providerMark = <M>(
 /** DSH's health of an account: one dot, and words only when it is not healthy. */
 /** A month, day and time in the reader's locale: when an account was checked or a window resets. */
 const momentText = (millis: number): string =>
-  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** The day alone, for a sign-in that already ended: `Signed out Jan 1`. */
+const dayText = (millis: number): string => new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric' })
 
 type AccountHealth = 'healthy' | 'ending' | 'limited' | 'down' | 'unchecked' | 'checking'
 
 interface AccountStatus {
   readonly health: AccountHealth
-  /** `Connected`, `Sign-in ending`, `Limit reached`, `Sign-in expired`, `Unconfirmed`, `No local profile`, `Not checked`, `Checking…`. */
+  /** `Connected`, `Sign-in ending`, `Limit reached`, `Signed out`, `Unconfirmed`, `No local profile`, `Not checked`, `Checking…`. */
   readonly label: string
   /** What the card's second line says after the plan: the login method, else what the last check knows. */
   readonly identity: string
   /** The last check's own words (its recovery path), for the status's tooltip. */
   readonly detail: string | null
+}
+
+/**
+ * Whether the account is signed in on what is known: an authenticated reading, windows its CLI just read, or a saved key.
+ * One rule for the dot, the card's button and the sign-in line, so a signed-in account never offers Sign in.
+ */
+const isSignedIn = (view: AccountView): boolean => {
+  const readQuota = view.auth === null && view.quota?.state === 'known' && view.quota.windows.length > 0
+  return view.auth?.state === 'authenticated' || readQuota || (view.account.kind === 'api' && view.account.secret !== null)
 }
 
 /**
@@ -93,9 +106,8 @@ const statusOf = (view: AccountView): AccountStatus => {
   const detail = auth?.detail ?? null
   // Nothing to probe on this machine: the account offers to adopt the login here instead (`Adopt this sign-in`).
   if (method === noLocalProfile) return { health: 'unchecked', label: 'No local profile', identity: 'No local profile', detail }
-  if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
-  const readQuota = auth === null && view.quota?.state === 'known' && view.quota.windows.length > 0
-  const signedIn = auth?.state === 'authenticated' || readQuota || (view.account.kind === 'api' && view.account.secret !== null)
+  if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Signed out', identity: method ?? 'Not signed in', detail }
+  const signedIn = isSignedIn(view)
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }
   // A lane spent and another still there names the lane (`API credit limited`): the account itself is not out, so it
   // never reads `Limit reached` while its Vibe allowance has headroom.
@@ -123,11 +135,6 @@ const laneNote = (input: { readonly quota: AccountView['quota']; readonly now: n
   return `Quota spent for ${labels.join(', ')}, so routing skips ${labels.length === 1 ? 'that lane' : 'those lanes'}${until}. Wait for the reset, top up, or add another account.`
 }
 
-/** From how long before its end a sign-in shows on the closed card. */
-const signInSoon = 7 * 24 * 60 * 60_000
-/** A CLI may end a sign-in up to this long before the date it names. */
-const signInEarly = 3 * 24 * 60 * 60_000
-
 interface SignInEnd {
   /** `soon` and `passed` show on the closed card; `later` and `unknown` only in the account's details. */
   readonly when: 'soon' | 'passed' | 'later' | 'unknown'
@@ -146,23 +153,18 @@ const signInEnd = (input: { readonly view: AccountView; readonly now: number }):
   const endsAt = auth.signInEndsAt
   if (endsAt === undefined) return { when: 'unknown', text: 'When this sign-in ends: unknown. Check again asks its CLI.', line: null }
   if (endsAt === null) return { when: 'unknown', text: 'When this sign-in ends: unknown. Its CLI names no date.', line: null }
-  if (endsAt <= input.now)
-    return { when: 'passed', text: `This sign-in was due to end ${momentText(endsAt)}. Check again.`, line: 'Signed out' }
-  if (endsAt - input.now > signInSoon) return { when: 'later', text: `Sign in again before ${momentText(endsAt)}`, line: null }
-  const earliest = endsAt - signInEarly
-  const from = earliest <= input.now ? 'any time now' : `from ${momentText(earliest)}`
-  return {
-    when: 'soon',
-    text: `This sign-in may end ${from}, at the latest ${momentText(endsAt)}`,
-    line: `Sign-in ends ${momentText(endsAt)}`,
-  }
+  const when = signInWhen(endsAt, input.now)
+  if (when === 'passed') return { when, text: `Signed out ${dayText(endsAt)}`, line: `Signed out ${dayText(endsAt)}` }
+  if (when === 'later') return { when, text: `Sign in again before ${momentText(endsAt)}`, line: null }
+  return { when, text: `Sign-in ends ${momentText(endsAt)}`, line: `Sign-in ends ${momentText(endsAt)}` }
 }
 
 /** A working account whose sign-in is near its end, or past it, is not simply fine: its dot says so, in words. */
 const endingStatus = (input: { readonly view: AccountView; readonly status: AccountStatus; readonly now: number }): AccountStatus => {
   const when = signInEnd(input)?.when
   if (input.status.health !== 'healthy') return input.status
-  if (when === 'passed') return { ...input.status, health: 'ending', label: 'Signed out' }
+  // A passed sign-in reads as a signed-out account does: the same word, the same red.
+  if (when === 'passed') return { ...input.status, health: 'down', label: 'Signed out' }
   return when === 'soon' ? { ...input.status, health: 'ending', label: 'Sign-in ending' } : input.status
 }
 
@@ -403,6 +405,7 @@ export class AccountParts {
   static readonly providerMark = providerMark
   static readonly momentText = momentText
   static readonly accountStatus = accountStatus
+  static readonly isSignedIn = isSignedIn
   static readonly laneNote = laneNote
   static readonly signInEnd = signInEnd
   static readonly checkingStatus = checkingStatus

@@ -115,7 +115,14 @@ const styles = {
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-wrap',
   }),
-  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', '&[data-sign-in-ends="soon"], &[data-sign-in-ends="passed"]': { color: 'warning-ink' } }),
+  note: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    '&[data-sign-in-ends="soon"]': { color: 'warning-ink' },
+    // A passed sign-in is a signed-out account: the red of Signed out, as on the quota card and the list dot.
+    '&[data-sign-in-ends="passed"]': { color: 'danger-ink' },
+  }),
   below: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: 1 }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
 }
@@ -439,10 +446,13 @@ export const AccountsNoDeps = AccountsDef.make({
         return note === null ? null : h.p.class(styles.note).attr('data-state', 'limited-lane').children(note)
       }
       const signIn = signInNote(view)
+      // The details always carry the sign-in command: a Sign in press on a sign-in that ends soon opens them on it.
       const line = loginLine(account, model.instructions[account.id])
       const windows = view.quota?.windows ?? []
       const prose = line === '' ? '' : (model.instructions[account.id]?.instructions ?? '')
-      const checked = view.auth?.detail ?? null
+      // The detail repeats the identity the card already shows (`signed in with claude.ai` under `claude.ai`): dropped then.
+      const detail = view.auth?.detail ?? null
+      const checked = detail === null || detail === `signed in with ${AccountParts.accountStatus(view).identity}` ? null : detail
       return h.li
         .key(`details-${account.id}`)
         .attr('id', id(`details-body-${account.id}`))
@@ -490,7 +500,8 @@ export const AccountsNoDeps = AccountsDef.make({
     const accountCard = (view: AccountView) => {
       const account = view.account
       const open = model.opened.includes(account.id)
-      const signIn = loginLine(account, model.instructions[account.id]) !== '' && (view.auth?.state !== 'authenticated' || endsNear(view, model.now))
+      // A signed-in account offers Details; only a signed-out one, or one whose sign-in ends near, offers Sign in.
+      const signIn = loginLine(account, model.instructions[account.id]) !== '' && (!AccountParts.isSignedIn(view) || endsNear(view, model.now))
       const quota = QuotaWindowView.compact(h, { maximums: view.account.maximums, windows: view.quota?.windows ?? [], now: model.now })
       const signInEnds = signInNote(view)
       const near = signInEnds?.near === true ? signInEnds.line : null

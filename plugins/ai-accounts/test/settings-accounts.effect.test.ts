@@ -54,7 +54,7 @@ const instructions = {
   command: ['claude', 'auth', 'login'],
   environment: { CLAUDE_CONFIG_DIR: '/home/me/.claude' },
   shell: 'env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR=/home/me/.claude claude auth login',
-  instructions: 'Run this on this machine, finish the sign-in, then check with accounts.status.',
+  instructions: 'Finish the sign-in on this machine. Opens the Claude sign-in page.',
   status: null,
 }
 
@@ -133,7 +133,7 @@ describe('Accounts on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})
       s.subscription(readKey(), loaded())
-        .expect(Locator.text('Sign-in expired'))
+        .expect(Locator.text('Signed out'))
         .toExist()
         // The card carries the window as the panel does: its label, a bar and what is left.
         .expect(Locator.inside(Locator.attr('data-account-card', 'claude-1'), Locator.attr('data-part', 'account-quota')))
@@ -222,13 +222,13 @@ describe('Accounts on Effect UI', () => {
         }),
       )
         .expect(Locator.inside(Locator.attr('data-account-card', 'soon'), Locator.attr('data-sign-in-ends', 'soon')))
-        .toHaveText(/^This sign-in may end any time now, at the latest /)
+        .toHaveText(/^Sign-in ends /)
         .expect(Locator.inside(Locator.attr('data-account-card', 'soon'), Locator.attr('data-health', 'ending')))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-account-card', 'later'), Locator.attr('data-health', 'healthy')))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-account-card', 'week'), Locator.attr('data-sign-in-ends', 'soon')))
-        .toHaveText(/^This sign-in may end from .+, at the latest /)
+        .toHaveText(/^Sign-in ends /)
         .expect(Locator.attr('id', 'accounts-details-later'))
         .toHaveText('Details')
         .click(byRole('button', 'Sign in'))
@@ -316,7 +316,7 @@ describe('Accounts on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})
       const until = Date.parse('2027-01-01T00:00:00Z')
-      const untilLabel = new Date(until).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      const untilLabel = new Date(until).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
       const window = (used: number, usedPercent: number) => ({
         id: 'api-credit',
         label: 'API credit',

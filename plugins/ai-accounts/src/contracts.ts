@@ -122,6 +122,8 @@ export const AuthStatus = Schema.Struct({
   signInEndsAt: Schema.optionalKey(Schema.NullOr(Millis)),
   /** When the CLI last answered with that date or without one. A usage read proves the sign-in but never counts as asking. */
   signInEndAskedAt: Schema.optionalKey(Millis),
+  /** The sign-in's end in the CLI's words, set on the status a read returns and never stored; absent for a key. */
+  signInWords: Schema.optionalKey(Schema.String),
   checkedAt: Millis,
 })
 export type AuthStatus = typeof AuthStatus.Type
