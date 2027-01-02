@@ -10,7 +10,7 @@ import { BacklogFailure, backlogList, backlogStart, type Item, type StartResult,
 import { hostMetrics, type HostMetrics } from '@notrecode/host-monitor/contracts'
 import { runsList, type RunSummary } from '@notrecode/runs/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
-import { workstreamAsksGet, WorkstreamFailure, workstreamThread } from '@notrecode/workstream/contracts'
+import { workstreamAsksGet, workstreamAsksMany, WorkstreamFailure, workstreamThread } from '@notrecode/workstream/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Schema, type Scope } from 'effect'
 import { delegationFill } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
@@ -57,6 +57,8 @@ interface FillState {
   onStart?: (id: string) => void
   /** The asks the workstream holds, by id. */
   readonly asks?: Readonly<Record<string, FillAsk>>
+  /** Counts the calls a pass makes to read asks, so a test can hold it to one. */
+  readonly askReads?: { count: number }
   /** `off` leaves the workstream operations out, as an installation without that plugin; `fail` makes their reads break. */
   readonly workstream?: 'off' | 'fail'
 }
@@ -130,7 +132,7 @@ const fixture = (state: FillState) =>
   definePlugin({
     id: 'fixture-fill',
     version: '1.0.0',
-    operations: [backlogList, backlogStart, ...(state.workstream === 'off' ? [] : [workstreamThread, workstreamAsksGet])],
+    operations: [backlogList, backlogStart, ...(state.workstream === 'off' ? [] : [workstreamThread, workstreamAsksGet, workstreamAsksMany])],
     setup: Effect.succeed([
       contribute(runsList).impl({
         name: 'fixture-fill',
@@ -228,10 +230,26 @@ const workstreamStub = (state: FillState) => [
     name: 'fixture-fill',
     strength: 'force',
     run: ({ id }) => {
+      if (state.askReads !== undefined) state.askReads.count += 1
       const ask = state.asks?.[id]
       return state.workstream === 'fail' || ask === undefined
         ? Effect.fail(new WorkstreamFailure({ message: `the ask ^${id} could not be read`, hint: 'Retry once the files are back.' }))
         : Effect.succeed(askView(id, ask))
+    },
+  }),
+  contribute(workstreamAsksMany).impl({
+    name: 'fixture-fill',
+    strength: 'force',
+    run: ({ ids }) => {
+      if (state.askReads !== undefined) state.askReads.count += 1
+      const known = ids.flatMap(id => {
+        const ask = state.asks?.[id]
+        return ask === undefined ? [] : [askView(id, ask)]
+      })
+      const missing = ids.filter(id => state.asks?.[id] === undefined)
+      return state.workstream === 'fail'
+        ? Effect.fail(new WorkstreamFailure({ message: 'the asks could not be read', hint: 'Retry once the files are back.' }))
+        : Effect.succeed({ asks: known, missing })
     },
   }),
 ]
@@ -537,6 +555,41 @@ describe('delegation.fill', () => {
           assert.strictEqual(answer.refused, 'blocked')
           assert.include(answer.words, 'manual start')
           assert.deepStrictEqual(state.starts, [])
+        }),
+      )
+    }),
+  )
+
+  live('one fill pass reads the asks behind its items in one call', () =>
+    Effect.gen(function* () {
+      const reads = { count: 0 }
+      const state: FillState = {
+        runs: activeRuns(1),
+        load: 1,
+        settings: { 'runs.minRunningTurns': 3 },
+        askReads: reads,
+        asks: {
+          napenr21: { state: 'open', owner: 'person', threads: ['thread-one'] },
+          nkxsd221: { state: 'open', owner: 'person', threads: ['thread-two'] },
+          nqptr331: { state: 'open', owner: 'person', threads: ['thread-three'] },
+        },
+        ready: [
+          { id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-one' },
+          { id: 'aaab', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-two' },
+          { id: 'aaac', createdBy: { id: 'agent-1', kind: 'agent' }, thread: 'thread-three' },
+        ],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel
+            .invoke(delegationFill, { loadBelow: 14, max: 6, agent: 'executor' })
+            .pipe(withInvocation(agent('executor', { correlationId: 'test-fill-ask-reads' })))
+
+          // Three asks stand behind the pass: one read of them, never one per ask.
+          assert.strictEqual(reads.count, 1)
         }),
       )
     }),

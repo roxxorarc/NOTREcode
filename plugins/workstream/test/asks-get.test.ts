@@ -7,7 +7,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { workstreamAsksBuilt, workstreamAsksGet, workstreamLink } from '../src/contracts.ts'
+import { workstreamAsksBuilt, workstreamAsksGet, workstreamAsksMany, workstreamLink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -139,6 +139,45 @@ describe('workstream.asks.get', () => {
         assert.isTrue(Exit.isFailure(refused))
         assert.match(JSON.stringify(refused), /"reason":"no-ask"/u)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * The batch read the delegation pool makes once per pass: the same answers as the single read, from one read of the
+   * work files, and the ids that name nothing kept apart from the ones that do.
+   */
+  it.effect('several ids read the work files once, and an id that names nothing is listed apart', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      const path = yield* Path.Path
+      const real = yield* FileSystem.FileSystem
+      const asks = path.join(scratch.root, 'plans', 'work', 'asks.md')
+      let reads = 0
+      const counted = Layer.succeed(FileSystem.FileSystem, {
+        ...real,
+        readFileString: (file, encoding) =>
+          file === asks
+            ? Effect.tap(real.readFileString(file, encoding), () =>
+                Effect.sync(() => {
+                  reads += 1
+                }),
+              )
+            : real.readFileString(file, encoding),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
+        const many = yield* kernel.invoke(workstreamAsksMany, { root: scratch.root, ids: ['k7f2m9qa', 'a4b5c6d7', 'zzzz9999'] })
+        assert.deepStrictEqual(
+          many.asks.map(ask => [ask.id, ask.kind]),
+          [
+            ['k7f2m9qa', 'ask'],
+            ['a4b5c6d7', 'ask'],
+          ],
+        )
+        assert.strictEqual(many.asks[1]?.kind === 'ask' ? many.asks[1].canonical : null, 'k7f2m9qa', 'a dupe: row still points at its canonical ask')
+        assert.deepStrictEqual(many.missing, ['zzzz9999'])
+        assert.strictEqual(reads, 1, 'the work files are read once for every id of the call')
+      }).pipe(Effect.provide(Layer.merge(SqlitePlatform.node({ filename: scratch.database }), counted)))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

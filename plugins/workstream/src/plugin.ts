@@ -34,6 +34,7 @@ import {
   workstreamItemsMove,
   workstreamAsksGet,
   workstreamAsksList,
+  workstreamAsksMany,
   workstreamAsksMerge,
   AskSubject,
   workstreamAsksSubject,
@@ -168,6 +169,9 @@ const nothingHeld: HistoryAnswer<HeldCommits> = { value: Option.none(), state: '
 const nothingFound: HistoryAnswer<ReadonlyMap<string, string | null>> = { value: Option.none(), state: 'current', error: null }
 /** How many repositories' (and keys') board reads stay held in memory; the oldest goes first. */
 const keptBoardReads = 64
+
+/** One id read back: `workstream.asks.get`'s answer, and one entry of `workstream.asks.many`'s list. */
+type AskRead = Schema.Schema.Type<typeof workstreamAsksGet.output>
 
 const exposures = exposeTools({
   name: 'workstream',
@@ -447,6 +451,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: 'workstream.syncAfterLanding',
       reason: 'landing hook seam: a landing asks the tracker sync to run for the window it pushed; a backend failure is only a warning',
+    },
+    {
+      _tag: 'Internal',
+      operation: workstreamAsksMany.id,
+      reason: 'batch seam: a plugin that follows a queue reads every ask behind one pass in one call; workstream.asks.get is the exposed read for one id',
     },
   ],
 })
@@ -1491,11 +1500,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           hint: 'Check that the work file is writable and not locked, then retry; the file is unchanged.',
         })
 
-      /** Reads and writes share the same snapshot. Only the single-id read can fall back to a checklist item. */
+      /** One read of the work files for a caller: reads running at the same time share it, and nothing is kept after it. */
+      const askSnapshot = (root: string) => askFiles.same(root, readAskFiles(root), 'workstream ask files wait')
+
+      /** Reads and writes share the same snapshot. */
       const findAsk = (root: string, id: string) =>
         Effect.gen(function* () {
           // A caller that finds another one's read running waits for the next one: the step a slow read hides in.
-          const { files, issue } = yield* askFiles.same(root, readAskFiles(root), 'workstream ask files wait')
+          const { files, issue } = yield* askSnapshot(root)
           for (const file of files) {
             const ask = file.asks.find(each => each.id === id)
             if (ask !== undefined) return { files, found: { ask, path: file.path } }
@@ -1645,6 +1657,59 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             commits: input.ask.revs.map(id => ({ id, onTrunk: proven.has(id) })),
             threads,
           }
+        })
+
+      /**
+       * One id answered from a snapshot of the work files: its ask, the checklist item of that id, or nothing when neither
+       * names it. The single-id read and a batch read answer exactly as each other, from the one snapshot they each took.
+       */
+      const answerIn = (input: {
+        readonly root: string
+        readonly files: ReadonlyArray<WorkFile>
+        readonly id: string
+        readonly messages?: ReadonlyArray<{ readonly seq: number; readonly text: string }> | undefined
+      }) =>
+        Effect.gen(function* () {
+          for (const file of input.files) {
+            const ask = file.asks.find(each => each.id === input.id)
+            if (ask === undefined) continue
+            const view = yield* viewOfAsk({ root: input.root, files: input.files, ask, path: file.path, messages: input.messages })
+
+            return Option.some<AskRead>({ kind: 'ask' as const, ...view })
+          }
+          for (const file of input.files) {
+            const item = file.items.find(each => each.id === input.id)
+            if (item === undefined) continue
+            // A tick alone claims completion. This read has no trunk evidence and must never report it landed.
+            const threads = yield* store.threadsOf(input.id)
+
+            return Option.some<AskRead>({
+              kind: 'item' as const,
+              id: input.id,
+              text: item.text,
+              title: item.title,
+              checked: item.checked,
+              ...(item.body === undefined ? {} : { body: item.body }),
+              path: file.path,
+              line: item.line,
+              state: item.checked ? ('built' as const) : ('open' as const),
+              claimed: item.checked,
+              threads,
+              subject: null,
+              seen: null,
+              answer: null,
+              answerMessage: null,
+              owner: null,
+              dupe: null,
+              canonical: null,
+              reason: null,
+              questions: [],
+              revs: [],
+              commits: [],
+            })
+          }
+
+          return Option.none<AskRead>()
         })
 
       /** What one project's rows are made of: the work files at main and its revisions; a failure names the project instead of failing the board. */
@@ -2460,40 +2525,29 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const root = yield* rootOf(input.root)
-              const { files, found } = yield* findAsk(root, input.id)
-              if (found !== undefined) return { kind: 'ask' as const, ...(yield* viewOfAsk({ root, files, ...found, messages: input.messages })) }
+              // The found ask or item answers; findAsk has already refused an unreadable captured file in its way.
+              const { files } = yield* findAsk(root, input.id)
+              const found = yield* answerIn({ root, files, id: input.id, messages: input.messages })
+              if (Option.isSome(found)) return found.value
 
-              for (const file of files) {
-                const item = file.items.find(each => each.id === input.id)
-                if (item === undefined) continue
-                // A tick alone claims completion. This read has no trunk evidence and must never report it landed.
-                return {
-                  kind: 'item' as const,
-                  id: input.id,
-                  text: item.text,
-                  title: item.title,
-                  checked: item.checked,
-                  ...(item.body === undefined ? {} : { body: item.body }),
-                  path: file.path,
-                  line: item.line,
-                  state: item.checked ? ('built' as const) : ('open' as const),
-                  claimed: item.checked,
-                  threads: yield* store.threadsOf(input.id),
-                  subject: null,
-                  seen: null,
-                  answer: null,
-                  answerMessage: null,
-                  owner: null,
-                  dupe: null,
-                  canonical: null,
-                  reason: null,
-                  questions: [],
-                  revs: [],
-                  commits: [],
-                }
-              }
               return yield* missingAsk(input.id)
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks get')),
+        }),
+        contribute(workstreamAsksMany).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const root = yield* rootOf(input.root)
+              // One snapshot answers every id: the read the single-id call makes, taken once for the whole call.
+              const { files, issue } = yield* askSnapshot(root)
+              const answers = yield* Effect.forEach(input.ids, id => Effect.map(answerIn({ root, files, id }), answer => ({ id, answer })), { concurrency: 4 })
+              const missing = answers.flatMap(({ id, answer }) => (Option.isNone(answer) ? [id] : []))
+              // A captured file nobody can read would take its asks for missing: say the file, as the single read does.
+              if (issue !== null && missing.length > 0) return yield* unreadableAsks(issue)
+
+              return { asks: answers.flatMap(({ answer }) => (Option.isSome(answer) ? [answer.value] : [])), missing }
+            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks many')),
         }),
         contribute(workstreamAsksSort).impl({
           name: 'words',

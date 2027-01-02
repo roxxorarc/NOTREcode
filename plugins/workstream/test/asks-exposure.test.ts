@@ -35,8 +35,8 @@ const asks = [
   'workstream.asks.subject',
 ] as const
 
-/** Declared internal by the plugin: a page follows the one and a model plugin answers the other; agents read `workstream.asks.list`. */
-const internal = ['workstream.asks.watch', 'workstream.asks.sort']
+/** Declared internal by the plugin: a plugin reads many at once, a page follows one and a model plugin sorts one; agents read `workstream.asks.list`. */
+const internal = ['workstream.asks.many', 'workstream.asks.watch', 'workstream.asks.sort']
 
 describe('the ask operations on every channel', () => {
   it.effect('are registry operations and exposed tools, so MCP and the palette carry each one', () =>

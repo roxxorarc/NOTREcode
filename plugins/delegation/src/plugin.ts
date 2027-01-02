@@ -663,9 +663,12 @@ const FillPoolSettings = Schema.Struct({
 })
 /** The ask nodes one thread works on (`workstream.thread`): the ids a person's ask has in the work files. */
 const decodeFillThreadNodes = Schema.decodeUnknownEffect(Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String })) }))
-/** One ask read back (`workstream.asks.get`): its state, who owes it, and the threads that work on it. */
-const decodeFillAsk = Schema.decodeUnknownEffect(
-  Schema.Struct({ id: Schema.String, state: Schema.String, owner: Schema.NullOr(Schema.String), threads: Schema.Array(Schema.String) }),
+/** Several asks read at once (`workstream.asks.many`): the ones the files hold, and the ids that name nothing. */
+const decodeFillAsks = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    asks: Schema.Array(Schema.Struct({ id: Schema.String, state: Schema.String, owner: Schema.NullOr(Schema.String), threads: Schema.Array(Schema.String) })),
+    missing: Schema.Array(Schema.String),
+  }),
 )
 /** Why the open asks behind the queue could not be read: `read` when they were, so nothing is said about them. */
 /** The open ask behind each thread, and how the read went. */
@@ -3714,9 +3717,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const creatorOf = (kind: string): 'human' | 'agent' | 'service' => (kind === 'human' ? 'human' : kind === 'service' ? 'service' : 'agent')
       /**
        * The open asks behind the ready items, by thread: an item's `thread` links lead to the ask nodes the workstream
-       * holds for that thread (`workstream.thread`), and each ask is read for its own state and owner
-       * (`workstream.asks.get`). An ask counts only while it is `open` and no agent owes it: an ask the fleet owes is
-       * the agent's own plan, not a person's authorization. Nothing is read when no item needs one.
+       * holds for that thread (`workstream.thread`), and one `workstream.asks.many` reads every ask behind the pass at
+       * once. An ask counts only while it is `open` and no agent owes it: an ask the fleet owes is the agent's own plan,
+       * not a person's authorization. Nothing is read when no item needs one.
        */
       const openAsksOf = (ready: ReadonlyArray<typeof FillItem.Type>) =>
         Effect.gen(function* () {
@@ -3738,20 +3741,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             { concurrency: 4 },
           )
           if (nodes.some(list => list === null)) return noAsks('failed')
-          const asks = yield* Effect.forEach(
-            [...new Set(nodes.flatMap(list => list ?? []))],
-            id =>
-              kernel.invokeEncoded('workstream.asks.get', { id }).pipe(
-                Effect.flatMap(decodeFillAsk),
-                Effect.orElseSucceed(() => null),
-              ),
-            { concurrency: 4 },
+          const ids = [...new Set(nodes.flatMap(list => list ?? []))]
+          if (ids.length === 0) return noAsks('read')
+          // One read of the asks behind the whole pass, where a pass used to ask for each one on its own.
+          const asks = yield* kernel.invokeEncoded('workstream.asks.many', { ids }).pipe(
+            Effect.flatMap(decodeFillAsks),
+            Effect.orElseSucceed(() => null),
           )
-          if (asks.some(ask => ask === null)) return noAsks('failed')
+          if (asks === null) return noAsks('failed')
+          // An ask the work files no longer hold is no ask known to be closed: the pass would read it as nobody asking.
+          if (asks.missing.length > 0) return noAsks('failed')
           const byThread = new Map<string, string>()
-          for (const ask of asks)
-            if (ask !== null && ask.state === 'open' && ask.owner !== 'agent')
-              for (const thread of ask.threads) if (!byThread.has(thread)) byThread.set(thread, ask.id)
+          for (const ask of asks.asks)
+            if (ask.state === 'open' && ask.owner !== 'agent') for (const thread of ask.threads) if (!byThread.has(thread)) byThread.set(thread, ask.id)
           const answered: AskAnswer = { byThread, read: 'read' }
 
           return answered

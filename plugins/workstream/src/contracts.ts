@@ -667,6 +667,17 @@ export const workstreamAsksExport = defineOperation({
   error: WorkstreamFailure,
 })
 
+/** One id read back: the ask itself, or the checklist item when the id names one (WH30). */
+const AskReadView = Schema.Union([
+  Schema.Struct({ ...AskView.fields, kind: Schema.Literal('ask') }),
+  Schema.Struct({
+    ...AskView.fields,
+    kind: Schema.Literal('item'),
+    checked: Schema.Boolean,
+    body: Schema.optionalKey(Schema.String),
+  }),
+])
+
 export const workstreamAsksGet = defineOperation({
   id: 'workstream.asks.get',
   kind: 'query',
@@ -677,15 +688,22 @@ export const workstreamAsksGet = defineOperation({
     root: Root,
     messages: Schema.optionalKey(AskMessages.annotate({ description: "The thread's messages, so `answer: #<seq>` resolves to its text." })),
   }),
-  output: Schema.Union([
-    Schema.Struct({ ...AskView.fields, kind: Schema.Literal('ask') }),
-    Schema.Struct({
-      ...AskView.fields,
-      kind: Schema.Literal('item'),
-      checked: Schema.Boolean,
-      body: Schema.optionalKey(Schema.String),
-    }),
-  ]),
+  output: AskReadView,
+  error: WorkstreamFailure,
+})
+
+export const workstreamAsksMany = defineOperation({
+  id: 'workstream.asks.many',
+  kind: 'query',
+  description:
+    'Read several asks (`^id`) at once, each answered as `workstream.asks.get` answers one, from one read of the work files: the asks and checklist items those ids name, in the order given, and the ids that name nothing under `missing`. Read-only.',
+  input: Schema.Struct({
+    ids: Schema.Array(WorkId)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(500))
+      .annotate({ description: 'The ask ids: the `^id` at the end of their lines in a work file.' }),
+    root: Root,
+  }),
+  output: Schema.Struct({ asks: Schema.Array(AskReadView), missing: Schema.Array(WorkId) }),
   error: WorkstreamFailure,
 })
 
@@ -1222,6 +1240,7 @@ export const operations = [
   workstreamUnlink,
   workstreamThread,
   workstreamAsksGet,
+  workstreamAsksMany,
   workstreamAsksWatch,
   workstreamAsksSort,
   workstreamAsksCapture,
