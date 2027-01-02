@@ -906,7 +906,12 @@ const StartWorkspace = Schema.Struct({
   /** Its checkout, absolute: a thread started there works in this folder. */
   path: Schema.String,
   ...LastRevision,
+  /** The open threads that work in this checkout, last used first, as far as the caller reads them; empty when none does. */
+  threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
 })
+
+/** The most bookmarks, branches and workspaces of each kind one answer lists. */
+export const mostStartPlaces = 500
 
 export const StartOptions = Schema.Struct({
   /** The project the answer is about, absolute; `''` when the call named none and the installation has no root. */
@@ -914,12 +919,12 @@ export const StartOptions = Schema.Struct({
   /** Its version control; `null` for a folder no workspace can come from, which only runs threads in place. */
   vcs: Schema.NullOr(Schema.Literals(['jj', 'git', 'multi'])),
   /**
-   * Bookmarks (jj) or branches (git), local and remote, most recently committed first, at most 50 of each; the default
-   * first.
+   * Bookmarks (jj) or branches (git), local and remote, most recently committed first, at most `limit` of each; the default
+   * first. Empty with `limit: 0`.
    */
   bases: Schema.Array(StartBase),
   /**
-   * The project's other jj workspaces or git worktrees, newest first, at most 50: a thread can start in one. Threads' own
+   * The project's other jj workspaces or git worktrees, newest first, at most `limit`: a thread can start in one. Threads' own
    * workspaces (`thread-<id>`) are left out.
    */
   workspaces: Schema.Array(StartWorkspace),
@@ -935,9 +940,12 @@ export const workspacesStartOptions = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local and remote bookmarks or branches newest first with the date, author and description of the revision each points at, its other existing jj workspaces or git worktrees but threads’ own thread-<id> ones (a thread can start in one by taking its path as the project), the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
+    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local and remote bookmarks or branches newest first with the date, author and description of the revision each points at, its other existing jj workspaces or git worktrees but threads’ own thread-<id> ones (a thread can start in one by taking its path as the project) with the open threads that already work there, the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
   input: Schema.Struct({
     project: Schema.optionalKey(ProjectPath).annotate({ description: 'The project folder; omitted asks about the installation’s own workspace root.' }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: mostStartPlaces }))).annotate({
+      description: `How many local and remote bookmarks or branches, and workspaces, to list at most of each: 50 when omitted, ${mostStartPlaces} at most. 0 lists none and answers only the version control, the default base and the remembered choice.`,
+    }),
   }),
   output: StartOptions,
   error: WorkspaceStorageFailure,

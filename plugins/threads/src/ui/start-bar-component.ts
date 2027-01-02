@@ -21,7 +21,8 @@ import { compactAge } from '@notrecode/web-plugin/compact-age'
  * Where a new thread works, beside its folder chip on the new-thread page: t3code's run context ("Current checkout" /
  * "New worktree" and its branch, "Run on" a machine) and DSH's own workspace. The choices are the owner plugins'
  * operations: `workspaces.startOptions` says what the project can start from (its bookmarks or branches, local and
- * remote, and its other workspaces or worktrees, each with its last revision) and what was chosen last,
+ * remote, and its other workspaces or worktrees, each with its last revision and the threads that work there) and what
+ * was chosen last. The page's first read asks for no list: the places are read each time the menu opens.
  * `workspaces.startDefault` remembers a pick per project, and `web.servers` lists the paired servers a thread can start
  * on. The page keeps the picks (`page.composer.where`, `page.composer.host`); this view only draws and emits them.
  */
@@ -32,7 +33,12 @@ const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
 
 const LastRevision = { date: Schema.NullOr(Schema.Number), author: Schema.String, description: Schema.String }
 const StartBase = Schema.Struct({ base: Schema.String, name: Schema.String, remote: Schema.NullOr(Schema.String), ...LastRevision })
-const StartWorkspace = Schema.Struct({ name: Schema.String, path: Schema.String, ...LastRevision })
+const StartWorkspace = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  ...LastRevision,
+  threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })),
+})
 const StartOptions = Schema.Struct({
   project: Schema.String,
   vcs: StartVcs,
@@ -42,6 +48,12 @@ const StartOptions = Schema.Struct({
   mode: StartMode,
 })
 const decodeOptions = Schema.decodeUnknownEffect(StartOptions)
+const StartPlaces = Schema.Struct({ bases: StartOptions.fields.bases, workspaces: StartOptions.fields.workspaces })
+
+/** Read of each kind when the menu opens, all of them searched: the most the operation answers. */
+const mostRead = 500
+/** Drawn of each kind; the search reaches the rest. */
+const mostDrawn = 50
 const ServerLink = Schema.Struct({ name: Schema.String, status: Schema.String })
 const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(ServerLink) }))
 const FleetHost = Schema.Struct({
@@ -210,8 +222,11 @@ const RefScope = Schema.Literals(['local', 'remote'])
 type RefScope = typeof RefScope.Type
 
 export const StartBarMessage = UiSchema.TaggedEnum({
+  LoadedOptions: { options: Schema.NullOr(StartOptions) },
   /** `now` dates each row's last revision ("3h", "2d") without the view reading a clock. */
-  LoadedOptions: { options: Schema.NullOr(StartOptions), now: Schema.Number },
+  LoadedStartPlaces: { places: StartPlaces, now: Schema.Number },
+  MissedStartPlaces: { error: Schema.String },
+  RetriedStartPlaces: {},
   LoadedHosts: { hosts: Schema.Array(HostEntry) },
   /** `cloud.places` answered: the provider clouds the menu lists, or none when the plugin is off or cannot answer. */
   LoadedPlaces: { places: Schema.Array(CloudPlaceEntry) },
@@ -244,7 +259,12 @@ export class CopyFixCommand extends Command.Service<CopyFixCommand>()('start-bar
   )
 }
 
-/** The project's start options, on this machine or through the paired server; `null` where no workspace plugin answers. */
+const readOptions = (client: typeof KernelClient.Service, input: { readonly project: string; readonly host: string; readonly limit: number }) =>
+  HostCall.call(client, { host: input.host, operation: 'workspaces.startOptions', input: { project: input.project, limit: input.limit } }).pipe(
+    Effect.flatMap(decodeOptions),
+  )
+
+/** What the folder is and what was chosen there last, with no list; `null` where no workspace plugin answers. */
 export class LoadOptions extends Command.Service<LoadOptions>()('start-bar/Options', {
   args: { project: Schema.String, host: Schema.String },
   success: StartBarMessage,
@@ -255,16 +275,33 @@ export class LoadOptions extends Command.Service<LoadOptions>()('start-bar/Optio
       const client = yield* KernelClient
 
       return ({ project, host }) =>
+        // No folder is a plain chat: nothing to start a workspace from, and never the server's own folder.
+        project === ''
+          ? Effect.succeed(StartBarMessage.LoadedOptions({ options: null }))
+          : readOptions(client, { project, host, limit: 0 }).pipe(
+              Effect.map(options => StartBarMessage.LoadedOptions({ options })),
+              Effect.orElseSucceed(() => StartBarMessage.LoadedOptions({ options: null })),
+            )
+    }),
+  )
+}
+
+/** The places the Works menu lists, read each time it opens, on this machine or through the paired server. */
+export class LoadStartPlaces extends Command.Service<LoadStartPlaces>()('start-bar/StartPlaces', {
+  args: { project: Schema.String, host: Schema.String },
+  success: StartBarMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ project, host }) =>
         Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis
-          // No folder is a plain chat: nothing to start a workspace from, and never the server's own folder.
-          if (project === '') return StartBarMessage.LoadedOptions({ options: null, now })
-          return yield* HostCall.call(client, { host, operation: 'workspaces.startOptions', input: { project } }).pipe(
-            Effect.flatMap(decodeOptions),
-            Effect.map(options => StartBarMessage.LoadedOptions({ options, now })),
-            Effect.orElseSucceed(() => StartBarMessage.LoadedOptions({ options: null, now })),
-          )
-        })
+          const { bases, workspaces } = yield* readOptions(client, { project, host, limit: mostRead })
+
+          return StartBarMessage.LoadedStartPlaces({ places: { bases, workspaces }, now: yield* Clock.currentTimeMillis })
+        }).pipe(Effect.catch(error => Effect.succeed(StartBarMessage.MissedStartPlaces({ error: describeError(error) }))))
     }),
   )
 }
@@ -471,7 +508,7 @@ const styles = {
     _hover: { color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { height: '40px', paddingInline: 1.5 },
+    phone: { height: 'tap', paddingInline: 1.5 },
   }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px' }),
   // VS Code's "Checkout to…" row: the name and its age on the first line, who and what on the second.
@@ -521,6 +558,8 @@ const styles = {
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   lead: css.class({ marginTop: 0.25 }),
   note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
+  missed: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, paddingInlineEnd: '10px' }),
+  missedText: css.class({ flex: '1 1 12rem', minWidth: 0, overflowWrap: 'anywhere' }),
   error: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'danger-ink', fontSize: 'sm' }),
   suggestion: css.class({
     flexBasis: '100%',
@@ -561,6 +600,10 @@ const styles = {
 
 const StartBarModel = Schema.Struct({
   options: Schema.NullOr(StartOptions),
+  /** What the menu lists; `null` until it was opened once, then kept on screen while it is read again. */
+  startPlaces: Schema.NullOr(StartPlaces),
+  /** Why the last read of the places failed; `''` while it runs and once it answered. */
+  startPlacesError: Schema.String,
   now: Schema.Number,
   refs: RefScope,
   hosts: Schema.Array(HostEntry),
@@ -593,6 +636,8 @@ interface Row {
   readonly selected: boolean
   /** Who wrote the last revision and what it says, under the name; `''` for a one-line row. */
   readonly meta?: string
+  /** Which open threads already work there, in words; `''` for a place nobody is in. */
+  readonly used?: string
   /** When that revision was committed, epoch milliseconds. */
   readonly date?: number | null
   /** A row the menu lists but cannot pick yet, with its reason at the row's end. */
@@ -610,6 +655,13 @@ interface Row {
 const metaOf = (entry: { readonly author: string; readonly description: string }) =>
   [entry.author, entry.description === '' ? '(no description)' : entry.description].filter(part => part !== '').join(' · ')
 
+/** What a place says when threads work in it already: starting there shares their files. */
+const usedWords = (threads: typeof StartWorkspace.Type.threads) => {
+  const [last, ...others] = threads
+  if (last === undefined) return ''
+  return others.length === 0 ? `In use by “${last.title}”` : `In use by ${threads.length} threads: “${last.title}” and ${others.length} more`
+}
+
 const folderName = (project: string) => project.split('/').findLast(part => part !== '') ?? project
 
 const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => {
@@ -620,7 +672,7 @@ const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): Read
   const needle = model.query.trim().toLowerCase()
   const matches = (...texts: ReadonlyArray<string>) => needle === '' || texts.some(text => text.toLowerCase().includes(needle))
   const chosenBase = props.base === '' ? options.base : props.base
-  const workspaces = options.workspaces
+  const workspaces = (model.startPlaces?.workspaces ?? [])
     .filter(entry => matches(entry.name, entry.path, entry.author, entry.description))
     .map(entry => ({
       value: `workspace:${entry.path}`,
@@ -629,8 +681,9 @@ const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): Read
       selected: false,
       meta: entry.description === '' && entry.author === '' ? entry.path : metaOf(entry),
       date: entry.date,
+      used: usedWords(entry.threads),
     }))
-  const bases = options.bases
+  const bases = (model.startPlaces?.bases ?? [])
     .filter(entry => (entry.remote === null) === (model.refs === 'local') && matches(entry.base, entry.author, entry.description))
     .map(entry => ({
       value: `base:${entry.base}`,
@@ -707,6 +760,8 @@ export const StartBarNoDeps = StartBarDef.make({
   init: $ =>
     $.set({
       options: null,
+      startPlaces: null,
+      startPlacesError: '',
       now: 0,
       refs: 'local',
       hosts: [],
@@ -730,8 +785,8 @@ export const StartBarNoDeps = StartBarDef.make({
     }),
   ],
   update: {
-    LoadedOptions: ($, { options, now }) => {
-      const next = $.evolve({ options, now })
+    LoadedOptions: ($, { options }) => {
+      const next = $.evolve({ options })
       return next.emit(
         StartBarEvents.Loaded({
           project: $.props.project,
@@ -742,6 +797,9 @@ export const StartBarNoDeps = StartBarDef.make({
         }),
       )
     },
+    LoadedStartPlaces: ($, { places, now }) => $.evolve({ startPlaces: places, now, startPlacesError: '' }),
+    MissedStartPlaces: ($, { error }) => $.evolve({ startPlacesError: error }),
+    RetriedStartPlaces: $ => $.evolve({ startPlacesError: '' }).run(LoadStartPlaces.make({ project: $.props.project, host: $.props.host })),
     // Opening the draft moves focus. Let that finish before the machine menu takes focus.
     LoadedPlaces: ($, { places }) => $.evolve({ places }),
     LoadedHosts: ($, { hosts }) => $.evolve({ hosts, hostOpen: $.model.hostOpen || ($.props.addingProject === true && $.props.openHost) }),
@@ -750,7 +808,10 @@ export const StartBarNoDeps = StartBarDef.make({
     LeftHost: ($, { host, at }) => $.evolve({ hover: hoverIntent.left($.model.hover, host, at) }),
     RestedOnHost: ($, { host }) => $.evolve({ hover: hoverIntent.rested($.model.hover, host) }),
     ClosedHostCard: $ => $.evolve({ hover: hoverIntent.closed() }),
-    ToggledWhere: ($, { open }) => $.evolve({ whereOpen: open, query: '', error: '' }),
+    ToggledWhere: ($, { open }) => {
+      const next = $.evolve({ whereOpen: open, query: '', error: '', startPlacesError: '' })
+      return open && !$.model.whereOpen ? next.run(LoadStartPlaces.make({ project: $.props.project, host: $.props.host })) : next
+    },
     // Closing gives the focus back to the chip: the menu leaves the page with its focus.
     ToggledHost: ($, { open }) =>
       open
@@ -825,7 +886,20 @@ export const StartBarNoDeps = StartBarDef.make({
     const hostLabel = pending === null ? chosen : pendingLabel(pending)
     // A refused pairing goes back to its form; a machine that did not start has its next step under the chips.
     const refusedPairing = pending !== null && pending.failed && !pending.starts
-    const rows = whereRows(model, props)
+    const found = whereRows(model, props)
+    const shownOf = (section: string) => found.filter(row => row.section === section).slice(0, mostDrawn)
+    const rows = ['folder', 'workspaces', 'bases'].flatMap(shownOf)
+    const refsWord = vcs === 'git' ? 'branches' : 'bookmarks'
+    const treesWord = vcs === 'git' ? 'worktrees' : 'workspaces'
+    const hiddenRows = found.length - rows.length
+    const listed = (model.startPlaces?.bases ?? []).filter(entry => (entry.remote === null) === (model.refs === 'local')).length
+    /** One quiet line under the rows: what is still read, what a scope has none of, or how to reach the rows not drawn. */
+    const placesNote = () => {
+      if (model.startPlaces === null) return model.startPlacesError === '' ? `Reading ${treesWord} and ${refsWord}…` : ''
+      if (hiddenRows > 0) return `${hiddenRows} more not shown. Type to find one${listed < mostRead ? '' : ` among the newest ${mostRead}`}.`
+      return listed === 0 && model.query.trim() === '' ? `No ${model.refs} ${refsWord}` : ''
+    }
+    const note = placesNote()
     const groupLabel = (key: string) => {
       if (key === 'folder') return 'In the folder'
       if (key === 'workspaces') return vcs === 'git' ? 'Existing worktrees' : 'Existing workspaces'
@@ -849,6 +923,7 @@ export const StartBarNoDeps = StartBarDef.make({
                 .class(styles.title)
                 .children(h.span.class(classes(styles.name, truncate)).children(row.label), when !== '' && h.span.class(styles.age).children(when)),
               !(row.meta === undefined || row.meta === '') && h.span.class(classes(styles.meta, truncate)).children(row.meta),
+              row.used !== undefined && row.used !== '' && h.span.class(classes(styles.effect, truncate)).attr('data-where-used', '').children(row.used),
             ),
         )
     }
@@ -962,7 +1037,24 @@ export const StartBarNoDeps = StartBarDef.make({
                             .children(scopeButton('local', 'Local'), scopeButton('remote', 'Remote')),
                         ),
                       combobox.list(h.div.class(styles.list)).children(...groupsView(combobox)),
-                      combobox.empty(h.div.class(styles.note)).children('Nothing matches'),
+                      model.startPlaces !== null && combobox.empty(h.div.class(styles.note)).children('Nothing matches'),
+                      note !== '' && h.p.class(styles.note).attr('role', 'status').attr('data-where-note', '').children(note),
+                      model.startPlacesError !== '' &&
+                        h.div
+                          .class(styles.missed)
+                          .attr('role', 'alert')
+                          .attr('data-where-missed', '')
+                          .children(
+                            h.p
+                              .class(classes(styles.error, styles.missedText))
+                              .children(`The ${treesWord} and ${refsWord} could not be read: ${model.startPlacesError}`),
+                            h.button
+                              .attr('type', 'button')
+                              .attr('data-where-retry', '')
+                              .class(styles.suggestionAction)
+                              .on('click', StartBarMessage.RetriedStartPlaces())
+                              .children('Try again'),
+                          ),
                       model.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(model.error),
                     ),
                 ),
@@ -1221,5 +1313,5 @@ export const StartBarNoDeps = StartBarDef.make({
 })
 
 export const StartBar = StartBarNoDeps.pipe(
-  Component.provide([LoadOptions.layer, LoadHosts.layer, LoadPlaces.layer, Remember.layer, CopyFixCommand.layer], { local: true }),
+  Component.provide([LoadOptions.layer, LoadHosts.layer, LoadStartPlaces.layer, LoadPlaces.layer, Remember.layer, CopyFixCommand.layer], { local: true }),
 )

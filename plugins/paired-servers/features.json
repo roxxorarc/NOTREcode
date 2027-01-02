@@ -17,6 +17,11 @@
         {
           "kind": "system",
           "file": "plugins/paired-servers/test/server-start.test.ts",
+          "test": "names the paired server's threads to its owner only: another caller gets the places without them"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/paired-servers/test/server-start.test.ts",
           "test": "starts a thread in a new workspace there, runs it and links to it signed in"
         },
         {

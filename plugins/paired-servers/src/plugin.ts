@@ -68,6 +68,9 @@ const ServerRefusal = Schema.Struct({
 const decodeMentionProject = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NonEmptyString }))
 const CreatedThread = Schema.Struct({ id: Schema.String })
 const StartedThread = Schema.Struct({ thread: CreatedThread })
+const AnyFields = Schema.Record(Schema.String, Schema.Json)
+/** What `workspaces.startOptions` answers, as far as its workspaces; the rest passes as it came. */
+const StartPlaces = Schema.StructWithRest(Schema.Struct({ workspaces: Schema.Array(AnyFields) }), [AnyFields])
 
 /** What `threads.create` or `workspaces.startThread` is asked on the paired server. */
 type ServerThreadRequest = { title: string; project?: string; base?: string }
@@ -336,6 +339,11 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
             const request = decodeMentionProject(input.input)
             if (Option.isNone(request)) return { paths: [], total: 0, truncated: false }
             return yield* callServer(server, input.operation, { project: request.value.project, limit: 20000 })
+          }
+          if (input.operation === 'workspaces.startOptions' && !(yield* callerRootedAtOwner)) {
+            // That server names the threads the kept token reads, the owner's: anyone else gets its places without them.
+            const options = yield* callServer(server, input.operation, input.input).pipe(Effect.flatMap(decodeAnswer(StartPlaces, server, input.operation)))
+            return { ...options, workspaces: options.workspaces.map(workspace => ({ ...workspace, threads: [] })) }
           }
           if (!changesServer(input.operation)) return yield* callServer(server, input.operation, input.input)
           const { say } = yield* actingOn(server)

@@ -657,7 +657,7 @@
     {
       "id": "start-where",
       "title": "Where a new thread works: in the folder or a new workspace",
-      "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, or a new jj workspace or git worktree from a bookmark or branch. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `notre workspaces start-options --project <path>`, `notre workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",
+      "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, in one of its existing workspaces or worktrees, or in a new jj workspace or git worktree from a bookmark or branch. The menu reads the places when it opens, newest first with their last date, author and description, filters local or remote branches, searches up to 500 of each, and names the open threads that already work in an existing one. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `notre workspaces start-options --project <path>`, `notre workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["workspaces.startOptions", "workspaces.startDefault", "workspaces.startThread"],
       "proof": [
@@ -683,6 +683,41 @@
         },
         {
           "kind": "system",
+          "file": "plugins/workspace/test/start.system.test.ts",
+          "test": "names the open threads that work in an existing worktree, lists as many places as asked, and none for limit 0"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/start.system.test.ts",
+          "test": "an existing worktree is in use however its threads spelled the folder, below it included, and past the first page of threads"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/start.system.test.ts",
+          "test": "a locked git worktree or a jj workspace whose folder is gone is no place to start"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/start-bar.effect.test.ts",
+          "test": "an existing worktree other threads work in says so by their titles; an unused one says nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/start-bar.effect.test.ts",
+          "test": "a failed read of the places says why and Try again reads them once more"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/start-bar.effect.test.ts",
+          "test": "two hundred branches draw the newest fifty, say how many are left, and the search finds an old one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/new-thread-start.system.test.ts",
+          "test": "says which thread already works in an existing worktree, and reads the places only when the menu opens, on a desktop and a phone"
+        },
+        {
+          "kind": "system",
           "file": "plugins/workspace/test/new-thread-start.system.test.ts",
           "test": "picks a git folder and New worktree from a branch: the thread runs in a fresh worktree of that repository"
         },
@@ -700,7 +735,14 @@
           "file": "plugins/workspace/test/new-thread-start-folder.system.test.ts",
           "test": "a plain chat's first file tool asks for a folder, and Pick a folder gives it one without starting over"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": [],
+          "screenshots": ["plugins/workspace/artifacts/place-picker/desktop-01-in-use.webp", "plugins/workspace/artifacts/place-picker/phone-01-in-use.webp"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "clone-repository",

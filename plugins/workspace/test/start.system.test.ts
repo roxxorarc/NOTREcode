@@ -2,9 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { ModelsConfig } from '@notrecode/models'
-import { messagesSend, threadsCreate, threadsList, threadsTree } from '@notrecode/threads/contracts'
+import { messagesSend, threadsArchive, threadsCreate, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer } from 'effect'
-import { workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
+import { workspacesCreate, workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
 import { agentWorkspaceKernel, autoWorkspaceKernel, conflictMain, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
 
 describe.concurrent('new-thread start options', () => {
@@ -118,6 +118,115 @@ describe.concurrent('new-thread start options', () => {
           options.workspaces.map(entry => ({ name: entry.name, path: entry.path, description: entry.description })),
           [{ name: 'fix', path: yield* fs.realPath(tree), description: 'base' }],
         )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'names the open threads that work in an existing worktree, lists as many places as asked, and none for limit 0',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const gitRoot = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-git-' }))
+        const { git } = yield* initGitRepo(gitRoot)
+        const trees = `${gitRoot}-trees`
+        for (const made of [trees, `${gitRoot}-threads`])
+          yield* Effect.addFinalizer(() => fs.remove(made, { recursive: true, force: true }).pipe(Effect.ignore))
+        for (const name of ['used', 'free', 'gone']) yield* git.text(['worktree', 'add', '-b', name, `${trees}/${name}`], { cwd: gitRoot })
+        yield* fs.remove(`${trees}/gone`, { recursive: true })
+        // One fetch from the repository itself makes two hundred branches in one process.
+        yield* git.text(['fetch', '-q', '.', ...Array.from({ length: 200 }, (_, at) => `main:topic-${at}`)], { cwd: gitRoot })
+        const kernel = yield* agentWorkspaceKernel(gitRoot)
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Finish the fix', project: `${trees}/used` })
+        const archived = yield* kernel.invoke(threadsCreate, { title: 'Old work', project: `${trees}/free` })
+        yield* kernel.invoke(threadsArchive, { thread: archived.id })
+        // A thread's own worktree is left out by its branch name; renamed, it is listed, and still says whose it is.
+        const owner = yield* kernel.invoke(threadsCreate, { title: 'Owner', project: gitRoot })
+        const own = yield* kernel.invoke(workspacesCreate, { thread: owner.id, project: gitRoot })
+        yield* git.text(['branch', '-m', 'renamed'], { cwd: own.path })
+
+        const all = yield* kernel.invoke(workspacesStartOptions, { project: gitRoot, limit: 500 })
+        assert.deepStrictEqual(
+          all.workspaces.map(entry => ({ name: entry.name, threads: entry.threads })).toSorted((left, right) => left.name.localeCompare(right.name)),
+          [
+            { name: 'free', threads: [] },
+            { name: 'renamed', threads: [{ id: owner.id, title: 'Owner' }] },
+            { name: 'used', threads: [{ id: thread.id, title: 'Finish the fix' }] },
+          ],
+          'an archived thread uses nothing, and a worktree whose folder is gone is no place to start',
+        )
+        assert.strictEqual(all.bases.length, 205, 'every branch is there to search')
+        assert.isAtMost((yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })).bases.length, 51)
+        const none = yield* kernel.invoke(workspacesStartOptions, { project: gitRoot, limit: 0 })
+        assert.deepStrictEqual(none, { project: gitRoot, vcs: 'git', bases: [], workspaces: [], base: 'main', mode: 'folder' })
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'an existing worktree is in use however its threads spelled the folder, below it included, and past the first page of threads',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const top = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-spelled-' }))
+        const root = `${top}/repo`
+        const { git } = yield* initGitRepo(root)
+        for (const name of ['quiet', 'linked', 'outer', 'sub', 'sub-free', 'busy'])
+          yield* git.text(['worktree', 'add', '-b', name, `${top}/trees/${name}`], { cwd: root })
+        // One worktree inside another: what works in the inner one does not use the outer one, whoever's it is.
+        yield* git.text(['worktree', 'add', '-b', 'inner', `${top}/trees/outer/inner`], { cwd: root })
+        yield* git.text(['worktree', 'add', '-b', 'thread-t1', `${top}/trees/outer/own`], { cwd: root })
+        yield* fs.symlink(top, `${top}/alias`)
+        yield* fs.makeDirectory(`${top}/trees/sub/pkg`)
+        const kernel = yield* agentWorkspaceKernel(root)
+        for (const [title, project] of [
+          ['Quiet', `${top}/trees/quiet`],
+          ['Linked', `${top}/alias/trees/linked`],
+          ['Package', `${top}/trees/sub/pkg`],
+          ['Inner', `${top}/trees/outer/inner`],
+          ['Own', `${top}/trees/outer/own`],
+          ['Main', root],
+        ] as const)
+          yield* kernel.invoke(threadsCreate, { title, project })
+        // A thread's own worktree, made through another spelling of the repository and renamed, so it is listed.
+        const owner = yield* kernel.invoke(threadsCreate, { title: 'Owner', project: `${top}/alias/repo` })
+        const own = yield* kernel.invoke(workspacesCreate, { thread: owner.id, project: `${top}/alias/repo` })
+        yield* git.text(['branch', '-m', 'renamed'], { cwd: own.path })
+        yield* Effect.forEach(Array.from({ length: 201 }), (_, at) => kernel.invoke(threadsCreate, { title: `Busy ${at}`, project: `${top}/trees/busy` }))
+
+        const { workspaces } = yield* kernel.invoke(workspacesStartOptions, { project: root })
+        const used = workspaces.map(({ name, threads }) => [name, name === 'busy' ? threads.length : threads.map(thread => thread.title)] as const)
+        assert.deepStrictEqual(Object.fromEntries(used), {
+          quiet: ['Quiet'],
+          linked: ['Linked'],
+          outer: [],
+          inner: ['Inner'],
+          sub: ['Package'],
+          'sub-free': [],
+          busy: 201,
+          renamed: ['Owner'],
+        })
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a locked git worktree or a jj workspace whose folder is gone is no place to start',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const top = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-gone-' })
+        const { git } = yield* initGitRepo(`${top}/repo`)
+        for (const name of ['kept', 'gone']) yield* git.text(['worktree', 'add', '--lock', '-b', name, `${top}/trees/${name}`], { cwd: `${top}/repo` })
+        yield* fs.remove(`${top}/trees/gone`, { recursive: true })
+        const { root, jj } = yield* initRepo
+        yield* fs.makeDirectory(`${root}-threads`)
+        for (const name of ['kept', 'gone']) yield* jj.text(['workspace', 'add', `${root}-threads/${name}`, '--name', name], { cwd: root })
+        yield* fs.remove(`${root}-threads/gone`, { recursive: true })
+        const kernel = yield* autoWorkspaceKernel()
+        const listed = (project: string) =>
+          Effect.map(kernel.invoke(workspacesStartOptions, { project }), options => options.workspaces.map(entry => entry.name))
+        assert.deepStrictEqual({ git: yield* listed(`${top}/repo`), jj: yield* listed(root) }, { git: ['kept'], jj: ['kept'] })
       }).pipe(Effect.provide(services)),
     30_000,
   )

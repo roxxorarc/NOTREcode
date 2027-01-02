@@ -140,13 +140,13 @@ const newPageHost = (name: string, project: string, phone = false) =>
 /** What `workspaces.startOptions` answers for alpha: a jj folder that starts in the folder or a new workspace. */
 const startOptions = (mode: 'folder' | 'workspace', base: string): SceneFixtureEntry => ({
   operation: 'workspaces.startOptions',
-  input: { project: '/srv/alpha' },
+  input: { project: '/srv/alpha', limit: 0 },
   reply: {
     ok: true,
     output: {
       project: '/srv/alpha',
       vcs: 'jj',
-      bases: [{ base: 'main', name: 'main', remote: null, date: null, author: '', description: '' }],
+      bases: [],
       workspaces: [],
       base,
       mode,

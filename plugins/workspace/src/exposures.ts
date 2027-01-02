@@ -99,13 +99,13 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'workspaces.startOptions',
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start-options'], flags: { project: 'project' } },
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start-options'], flags: { project: 'project', limit: 'limit' } },
     render: {
       _tag: 'Text',
       lines: [
         '{project|default:(no workspace root)}\t{vcs|default:not a repository}\tnew threads: {mode}\tdefault base {base|default:none}',
         { each: 'bases', lines: ['{base}\t[[{date|time}\t]]{author}\t{description|brief:72}'], empty: 'no bases: threads work in the folder' },
-        { each: 'workspaces', lines: ['workspace {name}\t{path}\t{description|brief:72}'] },
+        { each: 'workspaces', lines: ['workspace {name}\t{path}\t{description|brief:72}[[\tin use by {threads|count|unless:0} open thread(s)]]'] },
       ],
     },
   },

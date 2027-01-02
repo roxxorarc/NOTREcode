@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
-import { desktop, git, makeFolders, placed, Threads, Workspaces } from './new-thread-folders.ts'
+import { desktop, git, makeFolders, phone, placed, Threads, Workspaces } from './new-thread-folders.ts'
 
 /**
  * Owner round 13 (R13-I): the new-thread page says where a thread will work, as t3code's run context and DSH's own
@@ -11,7 +11,7 @@ import { desktop, git, makeFolders, placed, Threads, Workspaces } from './new-th
  *
  * The phone's sheet and its row heights are `apps/web/test/menu-boxes.system.test.ts`'s.
  *
- * Screenshots under `plugins/workspace/artifacts/` and `new-thread-r17/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/workspace/artifacts/`, `new-thread-r17/` and `place-picker/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const StartOptions = Schema.Struct({ mode: Schema.String, base: Schema.NullOr(Schema.String) })
@@ -149,6 +149,51 @@ describe('web: where a new thread works', () => {
           const workspaces = Schema.decodeUnknownSync(Workspaces)(yield* session.invoke('workspaces.list', {}))
           assert.deepStrictEqual(workspaces, [], 'no new worktree was made')
 
+          assert.deepStrictEqual(session.pageErrors, [])
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    it.effect(
+      'says which thread already works in an existing worktree, and reads the places only when the menu opens, on a desktop and a phone',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { project, server, tree } = yield* makeFolders
+          const session = yield* openLiveSession(JSON.stringify([{ text: ['Working beside it.'] }]), {
+            devArgs: ['--project', server],
+            lastFolder: '',
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* fs.makeDirectory(path.join(session.paths.artifacts, 'place-picker'), { recursive: true })
+          yield* session.invoke('projects.add', { path: project })
+          yield* session.invoke('threads.create', { title: 'Fix the sign-in cookie that expires too early on Safari', project: tree })
+          // A chosen New worktree keeps its chip on the phone's row, where In the folder moves to the ⋯ menu.
+          yield* session.invoke('workspaces.startDefault', { project, mode: 'workspace', base: 'main' })
+          const row = '[data-part="start-bar-row"]'
+          const where = `${row} button[data-start-where]`
+          const used = `[data-where-option="workspace:${tree}"] [data-where-used]`
+
+          for (const viewport of [desktop, phone]) {
+            const page = yield* session.openAt(viewport, '/?view=threads')
+            yield* seeAttached(page, '#connection[data-status="connected"]')
+            if (viewport === phone) yield* Effect.promise(() => page.locator('#phone-nav-new').click())
+            yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
+            yield* Effect.promise(() => page.locator(`${row} [data-project-chip]`).click())
+            yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
+            yield* seeText(page, where, 'New worktree · main')
+            // A branch made after the page read the folder: the menu reads the places when it opens.
+            yield* git(project, ['branch', `late-${viewport.name}`])
+            yield* Effect.promise(() => page.locator(where).click())
+            yield* seeVisible(page, `[data-where-option="base:late-${viewport.name}"]`, 10_000)
+            yield* seeText(page, used, 'In use by “Fix the sign-in cookie that expires too early on Safari”')
+            yield* session.paths.shoot(page, `place-picker/${viewport.name}-01-in-use.png`)
+            // In use is said, not refused: the pick still puts the new thread there.
+            yield* Effect.promise(() => page.locator(`[data-where-option="workspace:${tree}"]`).click())
+            yield* seeVisible(page, `${row} [data-project-chip="${tree}"]`, 10_000)
+          }
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
       liveTimeout,

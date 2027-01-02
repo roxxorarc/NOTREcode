@@ -1,6 +1,7 @@
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Subscription } from '@effect/ui'
+import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -13,6 +14,7 @@ import {
   LoadHosts,
   LoadPlaces,
   LoadOptions,
+  LoadStartPlaces,
   loadHostChoices,
   Remember,
   StartBarEvents,
@@ -41,8 +43,9 @@ const rich = {
     ...options.bases,
     { base: 'origin/main', name: 'main', remote: 'origin', date: now - 50 * hour, author: 'Grace', description: 'merge the login fix' },
   ],
-  workspaces: [{ name: 'fix', path: '/srv/app-trees/fix', date: now - 2 * 24 * hour, author: 'Ada', description: 'fix the login cookie' }],
+  workspaces: [{ name: 'fix', path: '/srv/app-trees/fix', date: now - 2 * 24 * hour, author: 'Ada', description: 'fix the login cookie', threads: [] }],
 }
+const places = { bases: rich.bases, workspaces: rich.workspaces }
 const option = (value: string) => Locator.attr('data-where-option', value)
 const startHost = (
   id: string,
@@ -104,7 +107,7 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [startHost('worker-b')] }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, mode: 'workspace' }, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, mode: 'workspace' } })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'workspace' }),
       )
       assert.deepStrictEqual(s.model.hosts, [startHost('worker-b')])
@@ -126,7 +129,7 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
       s.resolve(
         LoadOptions,
-        StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', mode: 'workspace' }, now }),
+        StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', mode: 'workspace' } }),
       ).emitted(StartBarEvents.Loaded({ project: '/srv/notes', host: '', vcs: null, base: '', mode: 'folder' }))
     }),
   )
@@ -144,10 +147,10 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [startHost('worker-b')] }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: 'worker-b', vcs: 'git', base: 'main', mode: 'folder' }),
       )
-      s.send(StartBarMessage.ToggledWhere({ open: true }))
+      s.send(StartBarMessage.ToggledWhere({ open: true })).resolve(LoadStartPlaces, StartBarMessage.LoadedStartPlaces({ places, now }))
       s.send(StartBarMessage.Picked({ value: 'base:release' }))
         .emitted(StartBarEvents.ChoseWhere({ mode: 'workspace', base: 'release' }))
         .expectExact(Remember.make({ project: '/srv/app', host: 'worker-b', mode: 'workspace', base: 'release' }))
@@ -175,9 +178,17 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
       )
+      // Opening reads the places, and says so until they are there.
+      s.childEmit(Combobox, 'start-where', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' })).expectExact(
+        LoadStartPlaces.make({ project: '/srv/app', host: '' }),
+      )
+      s.expect(Locator.attr('data-where-group')).toHaveCount(1)
+      s.expect(Locator.attr('data-where-note')).toHaveText('Reading worktrees and branches…')
+      s.resolve(LoadStartPlaces, StartBarMessage.LoadedStartPlaces({ places, now }))
+      s.expect(Locator.attr('data-where-note')).toBeAbsent()
       s.expect(Locator.attr('data-where-group')).toHaveCount(3)
       s.expect(Locator.attr('data-where-group', 'folder')).toHaveText(/In the folder.*app/u)
       s.expect(Locator.attr('data-where-group', 'workspaces')).toHaveText(/Existing worktrees/u)
@@ -202,14 +213,86 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      s.childEmit(Combobox, 'start-where', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' })).resolve(
+        LoadStartPlaces,
+        StartBarMessage.LoadedStartPlaces({ places, now }),
       )
       s.expect(Locator.attr('data-where-refs', 'local')).toHaveAttribute('aria-pressed', 'true')
       s.click(Locator.attr('data-where-refs', 'remote'))
       s.expect(Locator.attr('data-where-refs', 'remote')).toHaveAttribute('aria-pressed', 'true')
       s.expect(option('base:origin/main')).toHaveText(/origin\/main.*2d.*Grace · merge the login fix/u)
       s.expect(option('base:release')).toBeAbsent()
+    }),
+  )
+
+  it.effect('an existing worktree other threads work in says so by their titles; an unused one says nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, project: '/srv/app' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      const tree = (name: string, titles: ReadonlyArray<string>) => ({
+        ...ref(name),
+        path: `/srv/app-trees/${name}`,
+        threads: titles.map(title => ({ id: title, title })),
+      })
+      const workspaces = [tree('one', ['Fix the login']), tree('many', ['Fix the login', 'Write the docs', 'Third']), tree('free', [])]
+      s.childEmit(Combobox, 'start-where', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' })).resolve(
+        LoadStartPlaces,
+        StartBarMessage.LoadedStartPlaces({ places: { bases: [], workspaces }, now }),
+      )
+      s.expect(option('workspace:/srv/app-trees/one')).toHaveText(/In use by “Fix the login”$/u)
+      s.expect(option('workspace:/srv/app-trees/many')).toHaveText(/In use by 3 threads: “Fix the login” and 2 more$/u)
+      s.expect(Locator.attr('data-where-used')).toHaveCount(2)
+      s.expect(Locator.attr('data-where-note')).toHaveText('No local branches')
+    }),
+  )
+
+  it.effect('a failed read of the places says why and Try again reads them once more', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, project: '/srv/app' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      s.childEmit(Combobox, 'start-where', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' })).resolve(
+        LoadStartPlaces,
+        StartBarMessage.MissedStartPlaces({ error: 'the server did not answer' }),
+      )
+      s.expect(Locator.attr('data-where-missed')).toHaveText(/The worktrees and branches could not be read: the server did not answer/u)
+      // The folder itself needs no read: it stays a choice.
+      s.expect(option('mode:folder')).toExist()
+      s.click(Locator.attr('data-where-retry')).resolve(LoadStartPlaces, StartBarMessage.LoadedStartPlaces({ places, now }))
+      s.expect(Locator.attr('data-where-missed')).toBeAbsent()
+      s.expect(option('base:release')).toExist()
+    }),
+  )
+
+  it.effect('two hundred branches draw the newest fifty, say how many are left, and the search finds an old one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, project: '/srv/app' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      const bases = Array.from({ length: 200 }, (_, at) => ref(`topic-${at}`))
+      s.childEmit(Combobox, 'start-where', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' })).resolve(
+        LoadStartPlaces,
+        StartBarMessage.LoadedStartPlaces({ places: { bases, workspaces: [] }, now }),
+      )
+      s.expect(option('base:topic-49')).toExist()
+      s.expect(option('base:topic-199')).toBeAbsent()
+      s.expect(Locator.attr('data-where-note')).toHaveText('150 more not shown. Type to find one.')
+      s.childEmit(Combobox, 'start-where', ComboboxEvents.RequestedInputValue({ inputValue: 'topic-199', reason: 'input-change' }))
+      s.expect(option('base:topic-199')).toExist()
+      s.expect(Locator.attr('data-where-note')).toBeAbsent()
     }),
   )
 
@@ -226,10 +309,10 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
       )
-      s.send(StartBarMessage.ToggledWhere({ open: true }))
+      s.send(StartBarMessage.ToggledWhere({ open: true })).resolve(LoadStartPlaces, StartBarMessage.LoadedStartPlaces({ places, now }))
       s.send(StartBarMessage.Picked({ value: 'workspace:/srv/app-trees/fix' })).emitted(StartBarEvents.ChoseFolder({ project: '/srv/app-trees/fix' }))
       assert.isFalse(s.model.whereOpen)
     }),
@@ -240,7 +323,7 @@ describe('the new-thread start bar', () => {
       const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: false })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
       s.click(Locator.attr('data-start-host', 'local'))
@@ -251,7 +334,7 @@ describe('the new-thread start bar', () => {
       story.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       story.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
       story
-        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null }))
         .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
       story.send(StartBarMessage.ToggledHost({ open: true }))
       story.send(StartBarMessage.Picked({ value: 'add-machine' })).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.RequestedAddMachine({ name: '' }))
@@ -359,7 +442,7 @@ describe('the new-thread start bar', () => {
       const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveAttribute('data-disabled')
       s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveText(new RegExp(`gone.*Offline since ${offlineClock}.*Offline`, 'u'))
       s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveAttribute('data-disabled', false)
@@ -383,7 +466,7 @@ describe('the new-thread start bar', () => {
       ]
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(
         StartBarEvents.Loaded({ project: '', host: 'studio', vcs: null, base: '', mode: 'folder' }),
       )
       s.expect(Locator.attr('data-host-option', 'host:studio')).toExist()
@@ -402,7 +485,7 @@ describe('the new-thread start bar', () => {
       ]
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       s.expect(Locator.attr('data-start-host-card', 'host:fresh')).toBeAbsent()
       // A passing pointer shows nothing; a rest opens the card of the row, beside it, with the words the row left out.
       s.fire(Locator.attr('data-host-option', 'host:fresh'), 'mouseenter')
@@ -428,7 +511,7 @@ describe('the new-thread start bar', () => {
       const hosts = [startHost('Stopped', { label: 'stopped', starts: 'stopped' }), startHost('gone', { state: 'Offline', disabled: true }), startHost('ready')]
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       s.send(StartBarMessage.Picked({ value: 'host:gone' }))
       assert.isTrue(s.model.hostOpen)
       s.send(StartBarMessage.Picked({ value: 'host:Stopped' })).emitted(
@@ -446,12 +529,12 @@ describe('the new-thread start bar', () => {
       const starting = yield* HtmlScene.make(StartBarNoDeps, { ...bar, pending: { name: 'Fresh box', failed: false, starts: true } })
       starting.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       starting.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      starting.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      starting.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       starting.expect(Locator.attr('data-start-pending', 'connecting')).toHaveText(/^Fresh box$/u)
       const failed = yield* HtmlScene.make(StartBarNoDeps, { ...bar, pending: { name: 'Fresh box', failed: true, starts: true } })
       failed.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       failed.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      failed.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      failed.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       failed.expect(Locator.attr('data-start-pending', 'failed')).toHaveText(/^Fresh box$/u)
       failed.click(Locator.attr('data-start-pending', 'failed'))
       failed.expect(Locator.attr('data-host-option', 'add-machine')).toExist()
@@ -480,7 +563,7 @@ describe('the new-thread start bar', () => {
       const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
       s.expect(Locator.attr('data-host-option', 'host:cascade')).toHaveText(/cascade.*Online, 0 of 8 slots busy, 41 GB memory free/u)
@@ -523,7 +606,7 @@ describe('the new-thread start bar', () => {
       const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
       assert.isNull(choices[0]?.slots)
@@ -575,7 +658,7 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(
         StartBarEvents.Loaded({ project: '', host: 'box', vcs: null, base: '', mode: 'folder' }),
       )
       s.expect(Locator.attr('data-start-offline', 'box')).toHaveText(/box is offline\. Your text is kept\. cascade is free right now\./u)
@@ -630,7 +713,7 @@ describe('the new-thread start bar', () => {
       })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(
         StartBarEvents.Loaded({ project: '', host: 'box', vcs: null, base: '', mode: 'folder' }),
       )
       s.expect(Locator.attr('data-start-offline', 'box')).toHaveText(/box is offline\. Your text is kept\. You can start it on this machine\./u)
@@ -646,21 +729,21 @@ describe('the new-thread start bar', () => {
       connecting.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       connecting.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
       connecting
-        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null }))
         .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
       connecting.expect(Locator.attr('data-start-pending', 'connecting')).toHaveText(/Connecting box…/u)
       const failed = yield* Story.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: true, starts: false } })
       failed.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       failed.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
       failed
-        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null }))
         .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
       const reopened = yield* Story.make(StartBarNoDeps, { ...base, pending: null, openHost: true })
       assert.isTrue(reopened.model.hostOpen)
       reopened.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       reopened.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
       reopened
-        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
+        .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null }))
         .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
       reopened.send(StartBarMessage.ToggledHost({ open: false })).emitted(StartBarEvents.AnsweredHost())
       reopened.resolve(HtmlCommand.Focus, { found: true })
@@ -709,14 +792,14 @@ describe('the new-thread start bar', () => {
       const started = yield* HtmlScene.make(StartBarNoDeps, { ...base, cloud: 'codex' })
       started.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       started.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      started.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      started.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       started.expect(Locator.attr('data-start-host', 'local')).toHaveText(/^Codex cloud$/u)
 
       // A machine picked by the page clears the cloud run, so the chip goes back to This machine.
       const cleared = yield* HtmlScene.make(StartBarNoDeps, { ...base, cloud: '' })
       cleared.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       cleared.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [] }))
-      cleared.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      cleared.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       cleared.expect(Locator.attr('data-start-host', 'local')).toHaveText(/^This machine$/u)
     }),
   )
@@ -738,7 +821,7 @@ describe('the new-thread start bar', () => {
       const shown = yield* HtmlScene.make(StartBarNoDeps, { ...bar, host: '', pending: null, openHost: true })
       shown.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       shown.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: unavailable }))
-      shown.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      shown.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       shown.expect(Locator.attr('data-cloud-option', 'cloud:codex')).toHaveAttribute('data-cloud-state', 'unavailable')
       shown.expect(Locator.attr('data-cloud-fix', 'notre accounts enable --verify codex-1')).toHaveText(/Turn on the Codex account codex-1/u)
       shown.expect(Locator.attr('data-cloud-copy', 'codex')).toHaveText(/Copy command$/u)
@@ -746,7 +829,7 @@ describe('the new-thread start bar', () => {
       const story = yield* Story.make(StartBarNoDeps, { ...bar, host: '', pending: null, openHost: true })
       story.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       story.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: unavailable }))
-      story.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      story.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       story.send(StartBarMessage.Picked({ value: 'cloud:codex' })).expectNone()
       story
         .send(StartBarMessage.Picked({ value: 'fix:codex' }))
@@ -770,7 +853,7 @@ describe('the new-thread start bar', () => {
       const story = yield* Story.make(StartBarNoDeps, { ...bar, host: '', pending: null, openHost: true })
       story.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       story.resolve(LoadPlaces, StartBarMessage.LoadedPlaces({ places: [fixed] }))
-      story.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      story.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null })).emitted(noFolder)
       story
         .send(StartBarMessage.Picked({ value: 'fix:codex' }))
         .expectExact(CopyFixCommand.make({ provider: 'codex', command: 'notre accounts enable --verify codex-1' }))

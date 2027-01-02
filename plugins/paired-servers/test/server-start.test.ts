@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { CallerGrant } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -50,7 +51,16 @@ const routes = {
     project: '/srv/app',
     vcs: 'git',
     bases: [{ base: 'main', name: 'main', remote: null, date: 1_700_000_000_000, author: 'Ada', description: 'base' }],
-    workspaces: [],
+    workspaces: [
+      {
+        name: 'fix',
+        path: '/srv/app-trees/fix',
+        date: 1_700_000_000_000,
+        author: 'Ada',
+        description: 'fix',
+        threads: [{ id: 'th_private', title: 'Private' }],
+      },
+    ],
     base: 'main',
     mode: 'workspace',
   },
@@ -89,6 +99,16 @@ describe('web.serverInvoke and web.serverStart: a new thread on a paired server'
       const answer = yield* kernel.invoke(webServerInvoke, { server: 'worker-b', operation: 'workspaces.startOptions', input: { project: '/srv/app' } })
       assert.deepStrictEqual(answer, routes['workspaces.startOptions'])
       assert.deepStrictEqual(seen, [{ path: 'workspaces.startOptions', authorization: `Bearer ${token}`, body: { project: '/srv/app' } }])
+    }),
+  )
+
+  scenario("names the paired server's threads to its owner only: another caller gets the places without them", ({ kernel }) =>
+    Effect.gen(function* () {
+      const answer = yield* kernel
+        .invoke(webServerInvoke, { server: 'worker-b', operation: 'workspaces.startOptions', input: { project: '/srv/app' } })
+        .pipe(Effect.provideService(CallerGrant, new Set([webServerInvoke.id])))
+      const options = routes['workspaces.startOptions']
+      assert.deepStrictEqual(answer, { ...options, workspaces: options.workspaces.map(workspace => ({ ...workspace, threads: [] })) })
     }),
   )
 

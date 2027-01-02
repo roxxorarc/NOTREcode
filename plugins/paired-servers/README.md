@@ -9,7 +9,8 @@ servers add`), opened by name, and their threads listed beside this server's own
 - `web.serverInvoke` / `web.serverStart`: the new-thread page's start bar reads a paired server's folders and start
   options, and starts a thread there, with the token this installation keeps for it. The owner gets the link that opens it
   signed in; a thread an agent starts is the agent's there, and it gets the plain address. A project an agent adds or
-  clones there carries the agent's name too, and a server whose version cannot show that name refuses it.
+  clones there carries the agent's name too, and a server whose version cannot show that name refuses it. The open threads
+  that work in a workspace there are named to a caller rooted at the owner only; anyone else gets the places without them.
 - Fleet threads: `threads.list` adds each paired server's threads as `server:<name>/<id>` rows, and `threads.facts`
   reads their row facts there with `host` set to the server's name. Only a caller rooted at the owner gets them. One
   WebSocket per paired server is dialed on first use and redials by itself; a server that misses the 1.5 s budget keeps
