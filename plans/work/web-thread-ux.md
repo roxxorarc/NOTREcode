@@ -1098,3 +1098,4 @@ These were there before the pull request (probe on main `234f285d`, run `6ef9d76
 ## A wheel scroll up that jumps back (2027-01-02)
 
 - [ ] A wheel scroll up in a long thread never lands above or below where it was going: the owner still sees it jump back, often, with messages arriving (ask grj2d23h). Earlier repairs (`0nekeep4`, `r0wgrw5k`, `jmpfrm1p`) are on main, but the test of the four orders is quarantined, so nothing holds them now. Starts with a fleet example: long thread, messages streaming, heights changing, wheel up; then a failing test and the repair ^scrjmp27
+- [ ] **NOT STARTED** With "Status rows open" set to upward, a queued message and its "Queue" line read as one group: on a phone the open queue touches the Working line above it, so the message looks like part of that line (#235; starts once the same-host pictures of both directions exist) ^qgrp5vpw
