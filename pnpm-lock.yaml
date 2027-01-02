@@ -3614,6 +3614,66 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
+  plugins/ask-sorter-local:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/title-local':
+        specifier: workspace:*
+        version: link:../title-local
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../workstream
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/ask-sorter-local/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/ask-sorter-local':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../../packages/events-bus
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/title-local':
+        specifier: workspace:*
+        version: link:../../title-local
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../../workstream
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
   plugins/assist:
     dependencies:
       '@notrecode/cli-plugin':

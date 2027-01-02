@@ -113,6 +113,10 @@ artifacts.retentionDays                   (plugin default)       default
   Days an unpinned artifact (a tool's text output) is kept. Pictures,
   recordings, pages, reports, patches, data files and message attachments stay.
   Default 30.
+ask-sorter-local.folder                   (plugin default)       default
+  The folder that holds the ask sorter model: model.onnx, pieces.json and
+  config.json, as its export writes them. Nothing is downloaded. Without it the
+  word lists sort your asks.
 carrier-iroh.bindAddr                     (plugin default)       default
   Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an
   ephemeral port.
@@ -212,8 +216,5 @@ runs.hungCallMinutes                      (plugin default)       default
   Fail a running run as stalled (reason starting with `stalled:` and naming the
   call) when one of its tool calls got no result and it reported nothing else
   for this many minutes, so its coordinator learns. Default 30; 0 disables it.
-server.restartReadyMs                     120000                 default
-  How long `notre serve` waits for the next server of a takeover before it
-  reports that the old one keeps serving, in milliseconds.
-61 settings found
+62 settings found
 

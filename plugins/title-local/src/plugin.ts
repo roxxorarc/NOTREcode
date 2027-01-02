@@ -8,13 +8,14 @@ import { messagesList } from '@notrecode/threads/contracts'
 import { Duration, Effect, FileSystem, Path, RcRef, Schema, type Scope, Semaphore } from 'effect'
 import { type TitleSession, titleCandidates } from './beam.ts'
 import { defaultKeepMinutes, defaultSize, defaultThreads, type TitleLocalConfig, type TitleModelSize } from './config.ts'
-import { openOnnxTitleSession, TitleModelUnavailable } from './onnx-session.ts'
+import { LocalModelUnavailable } from './onnx-runtime.ts'
+import { openOnnxTitleSession } from './onnx-session.ts'
 import { pickTitle } from './picker.ts'
 import { SentencePiece, type Tokenizer } from './tokenizer.ts'
 
 /** What answers titles: a session over the model and the tokenizer of the same folder. */
 interface TitleModel {
-  readonly session: TitleSession<TitleModelUnavailable>
+  readonly session: TitleSession<LocalModelUnavailable>
   readonly tokenizer: Tokenizer
 }
 
@@ -23,14 +24,14 @@ export type OpenTitleModel = (
   folder: string,
   size: TitleModelSize,
   threads: number,
-) => Effect.Effect<TitleModel, TitleModelUnavailable, FileSystem.FileSystem | Path.Path | Scope.Scope>
+) => Effect.Effect<TitleModel, LocalModelUnavailable, FileSystem.FileSystem | Path.Path | Scope.Scope>
 
 const ModelShape = Schema.Struct({ num_heads: Schema.Int, d_kv: Schema.Int, vocab_size: Schema.Int })
 
 const otherSize = { large: 'small', small: 'large' } as const satisfies Record<TitleModelSize, TitleModelSize>
 
 const missingModel = (folder: string, size: TitleModelSize) =>
-  new TitleModelUnavailable({
+  new LocalModelUnavailable({
     message: `the ${size} title model is not in ${folder}`,
     hint: `Put its files in that folder, or use the ${otherSize[size]} model instead: Settings › Plugins › Local titles › Size (\`notre config set plugins.builtin.title-local.config.size ${otherSize[size]}\`).`,
   })
@@ -43,7 +44,7 @@ const openFolderModel: OpenTitleModel = Effect.fn('title model folder open')(fun
   const there = yield* fs.exists(path.join(folder, 'config.json')).pipe(Effect.orElseSucceed(() => false))
   if (!there) return yield* missingModel(folder, size)
   const unreadable = (what: string) => (cause: unknown) =>
-    new TitleModelUnavailable({
+    new LocalModelUnavailable({
       message: `${what} in ${folder} could not be read: ${String(cause)}`,
       hint: 'Copy the files of the notre-title export into that folder again, then ask for a title again.',
     })
@@ -83,7 +84,7 @@ const reportLoaded = openHealth(source => source === healthSource).pipe(
   ),
 )
 
-const noFolder = new TitleModelUnavailable({
+const noFolder = new LocalModelUnavailable({
   message: 'no folder holds the local title models',
   hint: 'Set Settings › Plugins › Local titles › Folder (`notre config set plugins.builtin.title-local.config.folder <folder>`), or turn Local titles off.',
 })
@@ -139,7 +140,7 @@ export const titleLocalPlugin = (config: TitleLocalConfig = {}, open: OpenTitleM
 
           return { title: picked.title, suggestedBy: 'title-local/model', model: null, costMicros: 0 } satisfies ThreadTitleSuggestion
         }).pipe(
-          Effect.catchTag('TitleModelUnavailable', error => Effect.fail(new ThreadTitleUnavailable({ message: error.message, hint: error.hint }))),
+          Effect.catchTag('LocalModelUnavailable', error => Effect.fail(new ThreadTitleUnavailable({ message: error.message, hint: error.hint }))),
           Effect.provide(services),
           Effect.withSpan('thread title local', { attributes: { source: input.source ?? 'first-exchange' } }),
         )

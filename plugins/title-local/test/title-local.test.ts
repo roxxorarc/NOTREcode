@@ -15,7 +15,7 @@ import { messagesSend, threadsCreate, threadsGet, ThreadTitles } from '@notrecod
 import { Effect, FileSystem } from 'effect'
 import { TestClock } from 'effect/testing'
 import { beams, type TitleSession } from '../src/beam.ts'
-import { TitleModelUnavailable } from '../src/onnx-session.ts'
+import { LocalModelUnavailable } from '../src/onnx-runtime.ts'
 import { type OpenTitleModel, titleLocalPlugin } from '../src/plugin.ts'
 import { type Piece, SentencePiece } from '../src/tokenizer.ts'
 
@@ -249,7 +249,7 @@ describe('title-local', () => {
     const open: OpenTitleModel = () =>
       Effect.suspend(() =>
         ++attempts === 1
-          ? Effect.fail(new TitleModelUnavailable({ message: 'onnxruntime-node could not be imported', hint: 'pnpm add onnxruntime-node@1.31.1' }))
+          ? Effect.fail(new LocalModelUnavailable({ message: 'onnxruntime-node could not be imported', hint: 'pnpm add onnxruntime-node@1.31.1' }))
           : Effect.succeed({ session: scriptedModel([]), tokenizer }),
       )
     return withKernel(titleLocalPlugin({ folder: '/models/title' }, open), kernel =>

@@ -6,7 +6,7 @@ A built-in, **off by default**: it needs a model folder and `onnxruntime-node`, 
 
 ## Setup
 
-1. Put the title model in a subfolder named after it: `<folder>/large` or `<folder>/small`. Each holds what the notre-title export writes: `encoder.onnx`, `decoder.onnx`, `weights.bin`, `spiece.model` and `config.json`. The models are not offered for download yet, and nothing is downloaded.
+1. Put the title model in a subfolder named after it: `<folder>/large` or `<folder>/small`. Each holds what the notre-title export writes: `encoder.onnx`, `decoder.onnx`, `weights.bin`, `spiece.model` and `config.json`. Both are on [Hugging Face](https://huggingface.co/astahmer/notre-title), in folders of those names; the plugin downloads nothing itself.
 2. Install `onnxruntime-node` where the server can import it.
 3. `notre config set plugins.builtin.title-local.config.folder <folder>`, or Settings › Plugins › Local titles › Folder.
 4. With only the small model there, `notre config set plugins.builtin.title-local.config.size small`.

@@ -1,76 +1,16 @@
-import { Effect, Schema } from 'effect'
+import { Effect } from 'effect'
 
 import type { DecoderRun, TitleSession } from './beam.ts'
 import { beams } from './beam.ts'
+import { floatData, LocalModelUnavailable, openOnnxRuntime, type OrtTensor } from './onnx-runtime.ts'
 
-/**
- * The model runner: onnxruntime-node over the encoder and the decoder that the notre-title `export.py` writes.
- * The package is not a dependency of notrecode (orchestrator, mail d398556a: it stays out of the default install); the
- * plugin lists it under `notrecode.requires.packages`, the enable refuses while it is missing, and it is imported on the
- * first title only. The types below are the part of its API this file calls, checked against onnxruntime-node 1.31.1.
- */
-
-const onnxRuntimePackage = 'onnxruntime-node'
-const onnxRuntimeVersion = '1.31.1'
-
-interface OrtTensor {
-  readonly data: unknown
-  readonly dims: ReadonlyArray<number>
-}
-interface OrtSession {
-  readonly inputNames: ReadonlyArray<string>
-  readonly outputNames: ReadonlyArray<string>
-  readonly run: (feeds: Record<string, OrtTensor>) => Promise<Record<string, OrtTensor>>
-  /** Frees the model's memory, which garbage collection alone does not. */
-  readonly release: () => Promise<void>
-}
-interface OrtModule {
-  readonly Tensor: new (type: 'float32' | 'int64', data: Float32Array | BigInt64Array, dims: ReadonlyArray<number>) => OrtTensor
-  readonly InferenceSession: {
-    readonly create: (
-      path: string,
-      options: {
-        readonly intraOpNumThreads: number
-        readonly interOpNumThreads: number
-        readonly graphOptimizationLevel: 'all'
-        readonly executionProviders: ReadonlyArray<string>
-      },
-    ) => Promise<OrtSession>
-  }
-}
-
-/** onnxruntime-node is not installed here, or the model files could not be loaded or run. */
-export class TitleModelUnavailable extends Schema.TaggedError<TitleModelUnavailable>()('TitleModelUnavailable', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
-const missingRuntime = (cause: unknown) =>
-  new TitleModelUnavailable({
-    message: `${onnxRuntimePackage} could not be imported: ${String(cause)}`,
-    hint: `Install it where notrecode resolves its plugins' imports (pnpm add ${onnxRuntimePackage}@${onnxRuntimeVersion}), then ask for a title again.`,
-  })
+/** The model runner: onnxruntime-node over the encoder and the decoder that the notre-title `export.py` writes. */
 
 const failedRun = (folder: string) => (cause: unknown) =>
-  new TitleModelUnavailable({
+  new LocalModelUnavailable({
     message: `the title model in ${folder} could not run: ${String(cause)}`,
     hint: 'Copy the files of the notre-title export into that folder again (encoder.onnx, decoder.onnx, weights.bin, spiece.model and config.json), then ask for a title again.',
   })
-
-/**
- * The module specifier sits in a variable so no bundler or type check tries to resolve a package notrecode does not
- * depend on; the import happens on the first title, never at boot.
- */
-const importRuntime = Effect.tryPromise({
-  try: async () => {
-    const loaded: { readonly default?: OrtModule } & Partial<OrtModule> = await import(onnxRuntimePackage)
-    // SAFETY: a module with an InferenceSession export is the ESM build of onnxruntime-node, whose named exports are OrtModule.
-    const runtime = loaded.InferenceSession === undefined ? loaded.default : (loaded as OrtModule)
-    if (runtime === undefined) throw new Error('the package has no InferenceSession')
-    return runtime
-  },
-  catch: missingRuntime,
-})
 
 export interface OnnxTitleSessionOptions {
   readonly folder: string
@@ -83,35 +23,19 @@ export interface OnnxTitleSessionOptions {
   readonly threads: number
 }
 
-const floatData = (tensor: OrtTensor | undefined, name: string): Float32Array => {
-  if (tensor === undefined || !(tensor.data instanceof Float32Array)) throw new Error(`the model returned no float output ${name}`)
-  return tensor.data
-}
-
 /**
  * The two models of the folder. The encoder also writes the message's attention keys, one copy that every beam reads; the
  * decoder returns only the keys of the words written so far, so a step copies kilobytes instead of the whole message's keys.
  * Closing the scope releases both.
  */
 export const openOnnxTitleSession = Effect.fn('title model open')(function* (options: OnnxTitleSessionOptions) {
-  const ort = yield* importRuntime
   const failed = failedRun(options.folder)
-  const sessionOptions = {
-    intraOpNumThreads: options.threads,
-    interOpNumThreads: 1,
-    graphOptimizationLevel: 'all',
-    executionProviders: ['cpu'],
-  } as const
-  const opened = (name: string) =>
-    Effect.acquireRelease(Effect.tryPromise({ try: () => ort.InferenceSession.create(options.fileIn(name), sessionOptions), catch: failed }), session =>
-      Effect.ignore(Effect.tryPromise(() => session.release())),
-    )
+  const runtime = yield* openOnnxRuntime({ threads: options.threads, failed })
+  const { float, int64, run } = runtime
+  const opened = (name: string) => runtime.open(options.fileIn(name))
   const [encoder, decoder] = yield* Effect.all([opened('encoder.onnx'), opened('decoder.onnx')], { concurrency: 2 })
   const pastNames = decoder.inputNames.filter(name => name.startsWith('past_key_values'))
   const { heads, keySize, vocabulary } = options
-  const run = (session: OrtSession, feeds: Record<string, OrtTensor>) => Effect.tryPromise({ try: () => session.run(feeds), catch: failed })
-  const int64 = (values: ReadonlyArray<number>, dims: ReadonlyArray<number>) => new ort.Tensor('int64', BigInt64Array.from(values, BigInt), dims)
-  const float = (data: Float32Array, dims: ReadonlyArray<number>) => new ort.Tensor('float32', data, dims)
   /** Beam `b` of the result holds beam `keep[b]` of `tensor`. */
   const reorder = (tensor: OrtTensor, keep: ReadonlyArray<number>): OrtTensor => {
     const data = floatData(tensor, 'present')
@@ -145,7 +69,7 @@ export const openOnnxTitleSession = Effect.fn('title model open')(function* (opt
       let words: Record<string, OrtTensor> = Object.fromEntries(wordNames.map(name => [name, float(new Float32Array(0), [beams, heads, 0, keySize])]))
       /** What the last step wrote, in the beam order of that step. */
       let written: Record<string, OrtTensor> = {}
-      const decoderRun: DecoderRun<TitleModelUnavailable> = {
+      const decoderRun: DecoderRun<LocalModelUnavailable> = {
         step: (tokens, keep) =>
           Effect.gen(function* () {
             if (keep !== null) {
@@ -185,5 +109,5 @@ export const openOnnxTitleSession = Effect.fn('title model open')(function* (opt
       return decoderRun
     })
 
-  return { vocabulary, start } satisfies TitleSession<TitleModelUnavailable>
+  return { vocabulary, start } satisfies TitleSession<LocalModelUnavailable>
 })

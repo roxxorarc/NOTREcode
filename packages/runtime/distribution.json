@@ -18,6 +18,7 @@
     "@notrecode/annotations",
     "@notrecode/approved-command",
     "@notrecode/artifacts",
+    "@notrecode/ask-sorter-local",
     "@notrecode/assist",
     "@notrecode/backlog",
     "@notrecode/backup",

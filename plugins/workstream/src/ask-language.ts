@@ -43,6 +43,9 @@ export class AskLanguage {
     return !request.test(words) && (question.test(words) || inverted.test(words))
   }
 
+  /** What the ask wants, from its words alone: an answer, work, or nothing. */
+  static kind = (text: string) => (AskLanguage.agrees(text) ? 'agreement' : AskLanguage.asksForAnswer(text) ? 'question' : 'request')
+
   /** What the message around the ask said, when its `reason:` holds that. */
   static context = (reason: string | null) => (reason?.startsWith('Context: ') ? reason.slice(9) : undefined)
 

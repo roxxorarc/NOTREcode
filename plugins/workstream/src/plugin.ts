@@ -38,6 +38,7 @@ import {
   AskSubject,
   workstreamAsksSubject,
   workstreamAsksStale,
+  workstreamAsksSort,
   workstreamAsksWatch,
   type ThreadWork,
   type WorkBackend,
@@ -416,6 +417,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: 'workstream.asks.watch',
       reason: 'subscription: a page follows which ids are asks; workstream.asks.list is the exposed read',
+    },
+    {
+      _tag: 'Internal',
+      operation: workstreamAsksSort.id,
+      reason: 'sorter seam: a plugin may read the asks with a model; questions.board is the exposed read that uses it',
     },
     {
       _tag: 'Internal',
@@ -2093,9 +2099,35 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return WorkSources.joinWork(answers)
         }).pipe(Effect.withSpan('workstream rows'))
 
+      /** Tells an open Questions list that a model read more of its asks and sorted one differently than their words do. */
+      const sorted = yield* PubSub.sliding<void>(1)
+      const sorting = yield* Semaphore.make(1)
+      /** The asks that wait for an answer. A model's answer may come later: the words decide until then. */
+      const askingForAnswer = <Row extends { readonly text: string; readonly body?: string }>(rows: ReadonlyArray<Row>) =>
+        Effect.gen(function* () {
+          if (rows.length === 0) return []
+          const kernel = yield* Kernel
+          // An ask's body is what the message around it said.
+          const asks = rows.map(row => ({ text: row.text, ...(row.body === undefined ? {} : { before: row.body }) }))
+          const byWords = { kinds: asks.map(ask => AskLanguage.kind(ask.text)), waiting: 0 }
+          const now = yield* kernel.invoke(workstreamAsksSort, { asks }).pipe(Effect.orElseSucceed(() => byWords))
+          if (now.waiting > 0)
+            yield* kernel.invoke(workstreamAsksSort, { asks, wait: true }).pipe(
+              Effect.tap(read => (read.kinds.some((kind, index) => kind !== now.kinds[index]) ? PubSub.publish(sorted, undefined) : Effect.void)),
+              Effect.ignore,
+              // One reading at a time; an ask left out of it is read after the next look at the list.
+              sorting.withPermitsIfAvailable(1),
+              Effect.forkIn(pluginScope),
+            )
+
+          return rows.filter((_, index) => now.kinds[index] === 'question')
+        })
+
       // Follow the same guarded board read as the panel. File events and ask ids stay on the server.
       const askChanges = (threadId: string | undefined) =>
         Stream.unwrap(Effect.flatMap(rootOf(undefined), sharedAskIds)).pipe(
+          Stream.map(() => undefined),
+          Stream.merge(Stream.fromPubSub(sorted)),
           Stream.mapEffect(() => Kernel.use(kernel => kernel.invoke(questionsBoard, threadId === undefined ? {} : { threadId }))),
           Stream.map(board =>
             board.rows
@@ -2194,11 +2226,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   })
                   .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], threads: [], counts: WorkstreamBoard.counts([]), since: 0 })))
                 const asks = askRowsOf(
-                  read.rows.filter(
-                    row =>
-                      (row.state === 'open' || (row.state === 'answered' && row.hasAnswer === true)) &&
-                      (row.stage === 'queued' || row.stage === 'in-progress') &&
-                      AskLanguage.asksForAnswer(row.text),
+                  yield* askingForAnswer(
+                    read.rows.filter(
+                      row =>
+                        (row.state === 'open' || (row.state === 'answered' && row.hasAnswer === true)) &&
+                        (row.stage === 'queued' || row.stage === 'in-progress'),
+                    ),
                   ),
                 )
                 // An ask in a thread the reader may not read is left out before it is counted, paged or opened, as `questions.board` does for its rows.
@@ -2411,6 +2444,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               }
               return yield* missingAsk(input.id)
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks get')),
+        }),
+        contribute(workstreamAsksSort).impl({
+          name: 'words',
+          strength: 'default',
+          run: input => Effect.succeed({ kinds: input.asks.map(ask => AskLanguage.kind(ask.text)), waiting: 0 }),
         }),
         contribute(workstreamAsksWatch).impl({
           name: 'files',

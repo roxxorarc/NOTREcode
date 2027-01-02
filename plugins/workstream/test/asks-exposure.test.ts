@@ -35,8 +35,8 @@ const asks = [
   'workstream.asks.subject',
 ] as const
 
-/** Declared internal by the plugin: a page follows it, and an agent reads `workstream.asks.list`. */
-const pageOnly = ['workstream.asks.watch']
+/** Declared internal by the plugin: a page follows the one and a model plugin answers the other; agents read `workstream.asks.list`. */
+const internal = ['workstream.asks.watch', 'workstream.asks.sort']
 
 describe('the ask operations on every channel', () => {
   it.effect('are registry operations and exposed tools, so MCP and the palette carry each one', () =>
@@ -59,7 +59,7 @@ describe('the ask operations on every channel', () => {
             .filter(operation => operation.id.startsWith('workstream.asks.'))
             .map(operation => operation.id)
             .sort(),
-          [...asks, ...pageOnly].sort(),
+          [...asks, ...internal].sort(),
         )
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

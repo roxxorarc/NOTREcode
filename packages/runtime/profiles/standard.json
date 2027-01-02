@@ -136,6 +136,10 @@
           "source": "notrecode:standard",
           "enabled": false
         },
+        "ask-sorter-local": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "vision": {
           "source": "notrecode:standard",
           "enabled": false

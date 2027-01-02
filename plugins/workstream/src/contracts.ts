@@ -700,6 +700,33 @@ export const workstreamAsksWatch = defineOperation({
 })
 
 /**
+ * What an ask wants: an answer, work, or nothing (the person only agreed or thanked). Not every `question` ends in a
+ * question mark, and "can you add a filter?" is a `request`.
+ */
+export const AskKind = Schema.Literals(['question', 'request', 'agreement'])
+export type AskKind = typeof AskKind.Type
+
+export const workstreamAsksSort = defineOperation({
+  id: 'workstream.asks.sort',
+  kind: 'query',
+  description:
+    'What each of these asks wants, in their order: question (an answer), request (work) or agreement (nothing). By default word lists decide, English only; a plugin may answer with a model. Such a plugin answers at once with the words for the asks its model has not read and counts them in waiting, unless wait is true. Read-only.',
+  input: Schema.Struct({
+    asks: Schema.Array(
+      Schema.Struct({
+        text: Schema.String,
+        before: Schema.optionalKey(Schema.String).annotate({ description: 'What the message around the ask said.' }),
+      }),
+    ),
+    wait: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Answer once every ask was read, however long that takes.' }),
+  }),
+  output: Schema.Struct({
+    kinds: Schema.Array(AskKind).annotate({ description: 'One per ask, in the order given.' }),
+    waiting: Schema.Int.annotate({ description: 'How many of them a slower reader would still look at; asking again with wait reads them.' }),
+  }),
+})
+
+/**
  * Where a piece of work is on its way to the main line, derived and never typed: the same five for items and asks. An
  * item is landed once a `Work-Done` names it on trunk; an ask once one of its `rev:` commits is on trunk.
  */
@@ -1196,6 +1223,7 @@ export const operations = [
   workstreamThread,
   workstreamAsksGet,
   workstreamAsksWatch,
+  workstreamAsksSort,
   workstreamAsksCapture,
   workstreamAsksExport,
   workstreamAsksStale,

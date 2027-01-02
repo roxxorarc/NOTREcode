@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./builtin": "./src/builtin.ts"
+    "./builtin": "./src/builtin.ts",
+    "./onnx-runtime": "./src/onnx-runtime.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
@@ -23,6 +24,9 @@
         "threads.suggestTitle"
       ]
     },
+    "extends": [
+      "./onnx-runtime"
+    ],
     "requires": {
       "packages": [
         {

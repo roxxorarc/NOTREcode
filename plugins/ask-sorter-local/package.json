@@ -1,0 +1,36 @@
+{
+  "name": "@notrecode/ask-sorter-local",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./builtin": "./src/builtin.ts"
+  },
+  "dependencies": {
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/title-local": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "ask-sorter-local",
+    "name": "Local ask sorter",
+    "description": "A small model on this machine finds which of your asks wait for an answer, with no account and no cost per ask. Off by default: it needs a model folder and onnxruntime-node.",
+    "capabilities": {
+      "operations": [
+        "workstream.asks.sort"
+      ]
+    },
+    "requires": {
+      "packages": [
+        {
+          "name": "onnxruntime-node",
+          "version": "1.31.1",
+          "why": "it runs the ask sorter's model"
+        }
+      ]
+    }
+  }
+}

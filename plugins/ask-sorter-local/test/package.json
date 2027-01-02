@@ -1,0 +1,22 @@
+{
+  "name": "@notrecode/ask-sorter-local-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/ask-sorter-local": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/title-local": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
+    "effect": "catalog:"
+  }
+}
