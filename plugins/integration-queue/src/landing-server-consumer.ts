@@ -33,18 +33,20 @@ export const startServerConsumer = Effect.fn('landing server consumer start')(fu
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
     )
   const { config } = yield* queueConfigOf(deps)
-  const missing = yield* provide(
-    HookRules.missing([
-      { key: 'main_check', script: config.mainCheck },
-      { key: 'delete_landed', script: config.deleteLanded },
-    ]),
-  )
-  if (missing.length > 0) {
+  const missing = yield* provide(HookRules.missing(HookRules.hooksOf(config)))
+  const refusing = missing.filter(hook => hook.refuses)
+  if (refusing.length > 0) {
     yield* Effect.logWarning(
-      `integration queue: the server consumer will not start, a hook in ${config.conf} names a file that is gone: ${missing.join('; ')}. Point each key at an existing script, or remove the line.`,
+      `integration queue: the server consumer will not start, a hook in ${config.conf} names a file that is gone: ${HookRules.lines(refusing).join('; ')}. Point each key at an existing script, or remove the line.`,
     )
     return
   }
+  // A retake that cannot run costs the pictures of one push; a queue that will not start costs every landing, so this one warns.
+  const broken = missing.filter(hook => !hook.refuses)
+  if (broken.length > 0)
+    yield* Effect.logWarning(
+      `integration queue: the server consumer starts, a hook in ${config.conf} names a file that is gone: ${HookRules.lines(broken).join('; ')}. A retake after a push will do nothing: point the key at an existing script, or remove the line.`,
+    )
   // The table is the source of truth: before any consume (and any import, which would read a shorter export as a
   // rotation), rows the export lacks are appended to it. A mismatch inside the shared lines is named, never rewritten.
   // One instance for the whole run: it holds the leases of the batches its lanes gate.

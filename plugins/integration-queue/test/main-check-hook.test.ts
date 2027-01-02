@@ -29,7 +29,7 @@ describe('consumer hooks', () => {
         { key: 'delete_landed', script: Option.some(gone) },
         { key: 'retake_main', script: Option.none() },
       ])
-      assert.deepStrictEqual(missing, [`delete_landed=${gone} does not exist`])
+      assert.deepStrictEqual(HookRules.lines(missing), [`delete_landed=${gone} does not exist`])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
