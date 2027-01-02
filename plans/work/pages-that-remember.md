@@ -115,6 +115,10 @@ will want that too".
 - [ ] A plugin says beside its own operation which right on the thread it needs, so the list has one home per plugin; starts with slice 4 (from pagekeep) ^pgrght6f
 - [ ] An installed plugin's operation that shows thread data only in its output, or in a call it sets up for later, gets the same rights check as one that names a thread in its input: found by its output schema, or refused until it declares a right. A later slice of `pgrght6f` (rights council round 3); waits:pgrght6f. ^pgrdpt7x
 - [ ] In an organization, who may read a thread but not approve its tool calls does not see an agent's page: the card is drawn from the tool's result, which D24 (`plans/work/multiplayer.md`) hides from them: viewers, guests and the default share. Not in slice 1: it changes a security rule. Proposal: the answer of `artifacts.put` (id, name, type) stays readable for whoever reads the thread, its arguments hidden. Starts with a decision on that rule, by slice 4 (guests) at the latest (from pagekeep) ^pgseen7a
+- [ ] A shared terminal with follow: a second person watches a terminal live and can follow its owner, as Live Share does; today `plugins/terminal` answers its owner alone. Owner's pick for ask b5fyz11t, 2027-01-02; a megacook chain decides who may watch and type before any code. L ^sptrmfw7
+- [ ] Undo and history in a page: the history, restore and undo operations of `plugins/shared-panels` exist with their rights, but no view calls them. Owner's pick for ask b5fyz11t, 2027-01-02; megacook chain first. M ^pgndhst4
+- [ ] Faces on every shared panel, with a setting to show or hide them (owner, 2027-01-02, answering ask b5fyz11t: "should be configurable to see or not see it"): the "who is looking" feed is generic, only the board draws it. Megacook chain first. M ^spfcs8wn
+- [ ] Rows two people review together: a question's folds and a mockup's compare and zoom are page state, so two readers of one card see different rows. Owner's pick for ask b5fyz11t, 2027-01-02; megacook chain first. S ^sprvrw3k
 
 ## The comparison
 
