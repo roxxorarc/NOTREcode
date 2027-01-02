@@ -22,7 +22,7 @@ const pageKind = 'page'
  * An older copy of a page whose values went to a newer version of it: the card says so at its top, with one press that
  * goes to the version that holds them, and takes no press itself. Nothing it shows was lost, so it never says so.
  */
-const olderVersion = { text: 'Older version. The newest version is below and has every value from this page.', superseded: true }
+const olderVersion = { text: 'Older version. The newest one below has every value.', superseded: true }
 
 /** Which artifact is which page of a thread. `version` counts per thread; the highest one of a page is its newest. */
 export const artifactPagesMigration: Migration = {
@@ -154,9 +154,9 @@ export const makeArtifactPages = (sql: SqlClient.SqlClient) => {
 }
 
 const invalidNameNotice =
-  'Changes on this page are not saved: its name in the notre-page tag must be 1 to 80 lower-case letters, digits and hyphens, and start with a letter or digit. Store it again with such a name.'
-const noThreadNotice = 'Changes on this page are not saved: the call names no thread. Store it again with `thread`.'
-const bindingFailedNotice = 'Changes on this page are not saved: the server could not note the page. Store it again to retry.'
+  'Not saved: its name in the notre-page tag must be 1 to 80 lower-case letters, digits and hyphens, and start with a letter or digit. Store it again with such a name.'
+const noThreadNotice = 'Not saved: the call names no thread. Store it again with `thread`.'
+const bindingFailedNotice = 'Not saved: the server could not note the page. Store it again to retry.'
 
 const separateNotice = (asked: string, page: string) =>
   `This thread already has a page named "${asked}", so this one is named "${page}" and starts with no saved values. When you change this page later, write content="${page}" data-continues. If it is the changed version of "${asked}" instead, store it again with content="${asked}" data-continues: the values of "${asked}" are as they were.`

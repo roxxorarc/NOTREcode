@@ -82,7 +82,7 @@ const until = (kernel: KernelShape, value: Schema.Json, at: typeof votes = votes
     withInvocation(human('watcher')),
   )
 
-const notServed = 'Changes here are not saved: this server does not save them for you now. Ask its owner to enable the plugin `shared-panels`.'
+const notServed = 'Not saved: this server does not save them for you now. Ask its owner to enable the plugin `shared-panels`.'
 
 const stormy = new SharedPanelFailure({ message: 'the storage did not answer', hint: 'Check that its disk has room.' })
 
@@ -287,7 +287,7 @@ describe('a lost connection', () => {
         yield* b.set('count', 2)
         yield* until(kernel, 2)
         yield* one.join
-        assert.strictEqual(yield* a.says('gave-way'), 'Not saved: count was changed elsewhere meanwhile, and the newer value is shown. Your value: count 1.')
+        assert.strictEqual(yield* a.says('gave-way'), 'Not saved: count was changed elsewhere, and the newer value is shown. Your value: count 1.')
         yield* a.shows({ count: 2 })
         yield* b.shows({ count: 2 })
         const [first, again] = one.sent
@@ -336,7 +336,7 @@ describe('a lost connection', () => {
         yield* one.cut
         yield* a.set('count', 1)
         yield* a.set('other', 7)
-        assert.include(yield* a.says('offline'), 'Not connected.')
+        assert.include(yield* a.says('offline'), 'Offline.')
         yield* b.set('count', 2)
         yield* until(kernel, 2)
         yield* one.join
@@ -483,7 +483,7 @@ describe('a change that is not saved', () => {
         const one = yield* makeDevice(kernel, { as: human('reader') })
         const a = yield* open(one)
         yield* a.set('count', 1)
-        assert.strictEqual(yield* a.says('read-only'), 'Changes here are not saved: you can read this thread, but not write in it.')
+        assert.strictEqual(yield* a.says('read-only'), 'Read only: you can read this thread but not write in it.')
         yield* a.shows({ count: 1 })
         yield* b.set('count', 2)
         yield* a.shows({ count: 2 })
@@ -517,7 +517,7 @@ describe('a change that is not saved', () => {
         assert.lengthOf(one.sent, before)
 
         const none = yield* open(one, { thread: 't1', kind: 'note', id: 'new' })
-        assert.include(yield* none.says('not-kept'), 'this thread does not know this panel')
+        assert.strictEqual(yield* none.says('not-kept'), 'Not saved. Open the thread again.')
         yield* none.shows({})
         panels.set('new', { panel: 'notes' })
         yield* refresh
@@ -622,7 +622,7 @@ describe('a change that is not saved', () => {
         const a = yield* open(yield* makeDevice(yield* start(policy), { guest: true }))
         yield* a.shows({})
         yield* a.set('count', 1)
-        assert.strictEqual(yield* a.says('read-only'), 'Changes here are not saved: you can read this thread, but not write in it.')
+        assert.strictEqual(yield* a.says('read-only'), 'Read only: you can read this thread but not write in it.')
         yield* a.shows({ count: 1 })
       }),
     ),
@@ -638,7 +638,7 @@ describe('a change that is not saved', () => {
         yield* a.set('bad', 'three')
         yield* a.set('right', 2)
         yield* one.join
-        assert.include(yield* a.says('failed'), 'This change is not saved: A panel of the kind "counter" does not take the value of "bad"')
+        assert.include(yield* a.says('failed'), 'Not saved: A panel of the kind "counter" does not take the value of "bad"')
         yield* b.shows({ left: 1, right: 2 })
         yield* a.shows({ left: 1, bad: 'three', right: 2 })
         yield* a.says('failed')
@@ -707,7 +707,7 @@ describe('a change that is not saved', () => {
     ),
   )
 
-  it.effect('says what the server said when the feed failed, and "Not connected" only without a connection', () =>
+  it.effect('says what the server said when the feed failed, and "Offline" only without a connection', () =>
     run(
       Effect.gen(function* () {
         const { plugin, called, watch } = yield* trouble
@@ -718,10 +718,10 @@ describe('a change that is not saved', () => {
         yield* Deferred.fail(watch, stormy)
         const text = yield* a.told
         assert.include(text, 'the storage did not answer')
-        assert.include(text, 'retries on its own')
-        assert.notInclude(text, 'Not connected')
+        assert.include(text, 'Retrying; keep this open.')
+        assert.notInclude(text, 'Offline')
         yield* one.cut
-        assert.include(yield* a.says('offline'), 'Not connected.')
+        assert.include(yield* a.says('offline'), 'Offline.')
       }),
     ),
   )

@@ -90,7 +90,7 @@ const PanelName = Schema.NullOr(Schema.String)
 export const PanelClosed = Schema.Struct({
   text: Schema.String.annotate({ description: 'Plain words for the person, saying why the panel cannot be written.' }),
   superseded: Schema.Boolean.annotate({
-    description: 'A newer version of the same panel is shown below and holds every value: nothing set here is lost.',
+    description: 'Older version. The newest one below has every value.',
   }),
 })
 export type PanelClosed = typeof PanelClosed.Type

@@ -35,10 +35,10 @@ type Extra =
   | { readonly _tag: 'Placed'; readonly place: PagePlace }
   | { readonly _tag: 'Acted' }
 
-const withoutScripts: PanelNotice = { kind: 'failed', text: 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.' }
+const withoutScripts: PanelNotice = { kind: 'failed', text: 'Not saved: its scripts could not run here. Reload the page to retry.' }
 const notKept: PanelNotice = {
   kind: 'not-kept',
-  text: 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.',
+  text: 'Not saved: the thread does not know it as a page. Ask the agent to store it again.',
 }
 
 const decodeError = Schema.decodeUnknownOption(PageError)

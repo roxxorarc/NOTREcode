@@ -176,7 +176,7 @@ describe('the page and diagram card on Effect UI', () => {
       const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
       const notice = Locator.attr('data-artifact-notice')
       const ask = Locator.attr('data-notice-action', 'Ask to edit')
-      const readOnly = 'Changes here are not saved: you can read this thread, but not write in it.'
+      const readOnly = 'Read only: you can read this thread but not write in it.'
       const s = yield* HtmlScene.make(RenderCardNoDeps, {})
       s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } })).expectMount(
         SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }),
@@ -328,7 +328,7 @@ describe('the page and diagram card on Effect UI', () => {
     Effect.gen(function* () {
       const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
       const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
-      const older = 'Older version. The newest version is below and has every value from this page.'
+      const older = 'Older version. The newest one below has every value.'
       const notice = Locator.attr('data-artifact-notice')
       const line = Locator.inside(notice, Locator.attr('role', 'status'))
       const go = Locator.attr('data-artifact-go-newest')

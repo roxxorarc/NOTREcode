@@ -36,8 +36,8 @@ const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 
 const cardFrame = 'figure[data-artifact-card="html"] iframe'
 const cardNotice = 'figure[data-artifact-card="html"] [data-artifact-notice]'
-const keptWords = 'Not connected. Your changes are kept in this browser and saved when the connection is back.'
-const openWords = 'Not connected. Keep this open: your changes are saved when the connection is back.'
+const keptWords = 'Offline. Your changes are saved when you reconnect.'
+const openWords = 'Offline. Keep this open to save your changes when you reconnect.'
 const signOutWords = '1 change on shared panels in this browser is not saved yet. Signing out deletes it.'
 /** Where a browser keeps a shared panel's unsent changes: one entry per panel and writer. */
 const outboxKey = 'notrecode.outbox.shared-panels/'
@@ -349,7 +349,7 @@ describe('web: a tick made without a connection', () => {
             yield* waitStep({
               page: owner.page,
               step: 'the notice says the changes gave way',
-              locator: owner.page.locator(cardNotice, { hasText: 'changed elsewhere meanwhile' }).first(),
+              locator: owner.page.locator(cardNotice, { hasText: 'changed elsewhere, and the newer value is shown' }).first(),
               timeout: 60_000,
             })
             yield* shootTo(owner.page, `gave-way-${viewport.name}-notice.png`)

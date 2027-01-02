@@ -338,7 +338,7 @@ describe('the notice of a page', () => {
         yield* store(kernel, at.thread, page({ continues: true, body: 'second' }))
         assert.deepStrictEqual(yield* card.says(() => true), {
           kind: 'superseded',
-          text: 'Older version. The newest version is below and has every value from this page.',
+          text: 'Older version. The newest one below has every value.',
         })
         frame.set('done/passport', true)
         const { values } = yield* frame.gets(({ seen }) => seen === 1)
@@ -356,7 +356,7 @@ describe('the notice of a page', () => {
         const card = yield* open(device, at)
         const frame = yield* openFrame(card.port)
         frame.set('total', 3, false)
-        assert.include((yield* card.says(found => found.kind === 'read-only')).text, 'you can read this thread, but not write in it')
+        assert.include((yield* card.says(found => found.kind === 'read-only')).text, 'you can read this thread but not write in it')
         assert.isTrue(yield* card.lookOnly(only => only), 'a reader is told they may only look, so the card offers Ask to edit')
         const { values } = yield* frame.gets(({ seen }) => seen === 1)
         assert.deepStrictEqual(values, { total: 3 })
@@ -375,7 +375,7 @@ describe('the notice of a page', () => {
           { ...(yield* card.says(() => true)) },
           {
             kind: 'not-kept',
-            text: 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.',
+            text: 'Not saved: the thread does not know it as a page. Ask the agent to store it again.',
           },
         )
       }),
@@ -392,7 +392,7 @@ describe('the notice of a page', () => {
         card.port.withoutScripts()
         assert.deepStrictEqual(
           { ...(yield* card.says(found => found.text.includes('scripts'))) },
-          { kind: 'failed', text: 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.' },
+          { kind: 'failed', text: 'Not saved: its scripts could not run here. Reload the page to retry.' },
         )
         yield* makeFrame(card.port)
         yield* card.says(found => found.kind === 'superseded')

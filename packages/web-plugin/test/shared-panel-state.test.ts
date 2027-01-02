@@ -79,8 +79,8 @@ describe('the line on how votes are seen (^pgbaxt3k)', () => {
     personal,
   })
 
-  it('says that everybody who can read the thread sees each vote, only where the kind shows every vote', () => {
-    assert.strictEqual(ballotOf(received(emptyPanel, values('shared'))), 'Everybody who can read this thread sees each vote.')
+  it('says that everyone in the thread sees each vote, only where the kind shows every vote', () => {
+    assert.strictEqual(ballotOf(received(emptyPanel, values('shared'))), 'Everyone in this thread sees each vote.')
     assert.isNull(ballotOf(received(emptyPanel, values('secret'))))
     assert.isNull(ballotOf(received(emptyPanel, values(null))))
   })
@@ -94,7 +94,7 @@ describe('a panel whose id stands for another one now', () => {
     assert.isUndefined(next.failed)
     assert.deepStrictEqual(noticeOf(next), {
       kind: 'failed',
-      text: 'This change is not saved: it was made for what was open here before. Make it again to save it here.',
+      text: 'Not saved: it was made for what was open here before. Make it again to save it here.',
     })
   })
 })
@@ -245,7 +245,7 @@ describe('keys changed from their revision', () => {
     ])
     assert.strictEqual(
       noticeOf({ ...emptyPanel, gaveWay: given })?.text,
-      'Not saved: towels, torch, name, count, shape were changed elsewhere meanwhile, and the newer value is shown. Your values: towels off, torch on, name "lake", count 3, shape changed.',
+      'Not saved: towels, torch, name, count, shape were changed elsewhere, and the newer value is shown. Your values: towels off, torch on, name "lake", count 3, shape changed.',
     )
   })
 
@@ -257,15 +257,15 @@ describe('keys changed from their revision', () => {
     const labels = { towels: 'Towels', torch: 'Torch' }
     assert.strictEqual(
       noticeOf(labelled({ ...emptyPanel, gaveWay: given }, labels))?.text,
-      'Not saved: Towels, Torch were changed elsewhere meanwhile, and the newer value is shown. Your values: Towels off, Torch off.',
+      'Not saved: Towels, Torch were changed elsewhere, and the newer value is shown. Your values: Towels off, Torch off.',
     )
     assert.strictEqual(
       noticeOf(labelled({ ...emptyPanel, gaveWay: new Map([['towels', false]]) }, { torch: 'Torch' }))?.text,
-      'Not saved: towels was changed elsewhere meanwhile, and the newer value is shown. Your value: towels off.',
+      'Not saved: towels was changed elsewhere, and the newer value is shown. Your value: towels off.',
     )
     assert.strictEqual(
       noticeOf({ ...emptyPanel, gaveWay: given })?.text,
-      'Not saved: towels, torch were changed elsewhere meanwhile, and the newer value is shown. Your values: towels off, torch off.',
+      'Not saved: towels, torch were changed elsewhere, and the newer value is shown. Your values: towels off, torch off.',
     )
   })
 
@@ -332,7 +332,7 @@ describe('keys changed from their revision', () => {
     const bad = new SharedPanelRefused({ reason: 'bad-value', message: 'The board does not take this shape.', hint: 'Draw it again.' })
     const next = refused(sending, call, bad)
     assert.lengthOf(next.singles, 0)
-    assert.deepStrictEqual(noticeOf(next), { kind: 'failed', text: 'This change is not saved: The board does not take this shape.' })
+    assert.deepStrictEqual(noticeOf(next), { kind: 'failed', text: 'Not saved: The board does not take this shape.' })
   })
 
   it('a call is cut between groups, not inside one', () => {
@@ -460,10 +460,10 @@ describe('what a tab keeps of a panel for a reload (^pgkeept5)', () => {
 
   it('says the browser keeps the changes only once a copy was written', () => {
     const offline = connection(changedTogether(live, [['a', { value: 1, held: false }]], true, false), false)
-    assert.strictEqual(noticeOf(offline)?.text, 'Not connected. Keep this open: your changes are saved when the connection is back.')
+    assert.strictEqual(noticeOf(offline)?.text, 'Offline. Keep this open to save your changes when you reconnect.')
     assert.strictEqual(
       noticeOf({ ...offline, kept: true })?.text,
-      'Not connected. Your changes are kept in this browser and saved when the connection is back.',
+      'Offline. Your changes are saved when you reconnect.',
     )
   })
 })

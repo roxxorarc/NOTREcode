@@ -147,14 +147,14 @@ const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const cardFrame = 'figure[data-artifact-card="html"] iframe'
 const fullFrame = '[data-artifact-fullscreen] iframe'
 const schemes = ['light', 'dark'] as const
-const takenOver = 'Older version. The newest version is below and has every value from this page.'
+const takenOver = 'Older version. The newest one below has every value.'
 /** What the card says while the plugin is off. Only the owner is told that it is: the server tells others nothing of its plugins. */
 const pluginOff = {
-  owner: 'Changes here are not saved: the plugin that saves them is off. Enable it with notre plugins enable shared-panels.',
-  other: 'Changes here are not saved: this server does not save them for you now. Ask its owner to enable the plugin shared-panels.',
+  owner: 'Not saved: the plugin that saves them is off. Enable it with notre plugins enable shared-panels.',
+  other: 'Not saved: this server does not save them for you now. Ask its owner to enable the plugin shared-panels.',
 }
-const onlyRead = 'Changes here are not saved: you can read this thread, but not write in it.'
-const withoutScripts = 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.'
+const onlyRead = 'Read only: you can read this thread but not write in it.'
+const withoutScripts = 'Not saved: its scripts could not run here. Reload the page to retry.'
 
 /** The page in the last frame that `selector` finds: the newest card, or the one frame of the full screen. */
 const pageIn = (page: Page, selector: string) => page.locator(selector).last().contentFrame()

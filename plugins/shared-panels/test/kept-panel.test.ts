@@ -125,10 +125,10 @@ const open = Effect.fnUntraced(function* (device: Device, id: string) {
   }
 })
 
-const keptWords = 'Not connected. Your changes are kept in this browser and saved when the connection is back.'
+const keptWords = 'Offline. Your changes are saved when you reconnect.'
 /** The entries this browser keeps, without the mark a sign-out leaves beside them. */
 const keptIn = (items: ReadonlyMap<string, string>) => [...items.keys()].filter(key => key.startsWith('notrecode.outbox.'))
-const openWords = 'Not connected. Keep this open: your changes are saved when the connection is back.'
+const openWords = 'Offline. Keep this open to save your changes when you reconnect.'
 
 /** The revision of the change that set a key: another call that saves it again counts one more. */
 const revisionOf = (kernel: KernelShape, id: string, key: string) =>

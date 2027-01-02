@@ -128,7 +128,7 @@ export const emptyPanel: PanelState = {
   singles: none,
   waiting: none,
   count: 0,
-  // Until the client says otherwise, so a first look does not flash "Not connected".
+  // Until the client says otherwise, so a first look does not flash "Offline".
   connected: true,
   fresh: false,
   fulls: 0,
@@ -318,13 +318,13 @@ export const rights = (state: PanelState, mayWrite: boolean): PanelState => sett
 
 export const waitedLong = (state: PanelState): PanelState => (state.panel === undefined ? { ...state, waited: true, silent: true } : state)
 
-const offText = 'Changes here are not saved: the plugin that saves them is off. Enable it with `notre plugins enable shared-panels`.'
+const offText = 'Not saved: the plugin that saves them is off. Enable it with `notre plugins enable shared-panels`.'
 
 /**
  * The server tells only its owner that an operation is missing, so these words do not say why. They name no command: a view
  * draws a button for each one, and the server would refuse this person's press.
  */
-const notServedText = 'Changes here are not saved: this server does not save them for you now. Ask its owner to enable the plugin `shared-panels`.'
+const notServedText = 'Not saved: this server does not save them for you now. Ask its owner to enable the plugin `shared-panels`.'
 
 /** Why the plugin that keeps the panel, or the one that owns it, does not answer at all. */
 const offOf = (error: PanelError): string | undefined => {
@@ -525,7 +525,7 @@ const sentence = (words: string) => (/[.!?…]$/u.test(words) ? words : `${words
  * The line a kind of values each person keeps shows while everybody who reads the panel sees each vote (`shared`), null
  * otherwise. It stays up beside the notice: it says what the feed does, and a reader who may only read is told it too.
  */
-export const ballotOf = (state: PanelState): string | null => (state.personal === 'shared' ? 'Everybody who can read this thread sees each vote.' : null)
+export const ballotOf = (state: PanelState): string | null => (state.personal === 'shared' ? 'Everyone in this thread sees each vote.' : null)
 
 /** The one thing to tell the person, the first that is true. */
 export const noticeOf = (state: PanelState): PanelNotice | null => {
@@ -535,22 +535,22 @@ export const noticeOf = (state: PanelState): PanelNotice | null => {
       ? { kind: 'superseded', text: sentence(state.closed.text) }
       : { kind: 'closed', text: `${sentence(state.closed.text)} Changes here are not saved.` }
   if (state.panel === null) {
-    return { kind: 'not-kept', text: 'Changes here are not saved: this thread does not know this panel. Open the thread again.' }
+    return { kind: 'not-kept', text: 'Not saved. Open the thread again.' }
   }
   if (state.mayWrite === false) {
-    return { kind: 'read-only', text: 'Changes here are not saved: you can read this thread, but not write in it.' }
+    return { kind: 'read-only', text: 'Read only: you can read this thread but not write in it.' }
   }
-  if (state.failed !== undefined) return { kind: 'failed', text: `This change is not saved: ${state.failed.message}` }
+  if (state.failed !== undefined) return { kind: 'failed', text: `Not saved: ${state.failed.message}` }
   let refused: string | undefined
   for (const change of state.local.values()) if (change.refused !== undefined) refused = change.refused
-  if (refused !== undefined) return { kind: 'failed', text: `This change is not saved: ${refused}` }
+  if (refused !== undefined) return { kind: 'failed', text: `Not saved: ${refused}` }
   if (state.silent && (isPending(state) || state.panel === undefined)) {
     if (state.unread !== undefined) {
-      return { kind: 'failed', text: `Changes here are not saved now: ${sentence(state.unread)} It retries on its own; keep this open.` }
+      return { kind: 'failed', text: `Not saved yet: ${sentence(state.unread)} Retrying; keep this open.` }
     }
     return state.kept
-      ? { kind: 'offline', text: 'Not connected. Your changes are kept in this browser and saved when the connection is back.' }
-      : { kind: 'offline', text: 'Not connected. Keep this open: your changes are saved when the connection is back.' }
+      ? { kind: 'offline', text: 'Offline. Your changes are saved when you reconnect.' }
+      : { kind: 'offline', text: 'Offline. Keep this open to save your changes when you reconnect.' }
   }
   return state.gaveWay.size > 0 ? { kind: 'gave-way', text: givenWayText(state.gaveWay, state.labels) } : null
 }
@@ -577,7 +577,7 @@ const givenWayText = (given: GaveWay, labels: Labels): string => {
   const label = (key: string) => (Object.hasOwn(labels, key) ? labels[key] : undefined) ?? key
   const values = [...given].map(([key, value]) => `${label(key)} ${valueWords(value)}`)
   const names = keys.length === 1 ? `${label(keys[0] ?? '')} was` : `${keys.map(label).join(', ')} were`
-  return `Not saved: ${names} changed elsewhere meanwhile, and the newer value is shown. Your ${keys.length === 1 ? 'value' : 'values'}: ${values.join(', ')}.`
+  return `Not saved: ${names} changed elsewhere, and the newer value is shown. Your ${keys.length === 1 ? 'value' : 'values'}: ${values.join(', ')}.`
 }
 
 const keptChanges = (changes: Changes): ReadonlyArray<KeptChange> =>

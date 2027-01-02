@@ -74,7 +74,7 @@ const setValue = (kernel: KernelShape, input: Value) =>
     })
     .pipe(withInvocation(alice))
 
-const older = { text: 'Older version. The newest version is below and has every value from this page.', superseded: true }
+const older = { text: 'Older version. The newest one below has every value.', superseded: true }
 
 const refusedAsOlder = (kernel: KernelShape, input: Value) =>
   Effect.gen(function* () {
@@ -277,7 +277,7 @@ describe('a page stored with artifacts.put', () => {
 
       assert.strictEqual(
         stored.notice,
-        'Changes on this page are not saved: its name in the notre-page tag must be 1 to 80 lower-case letters, digits and hyphens, and start with a letter or digit. Store it again with such a name.',
+        'Not saved: its name in the notre-page tag must be 1 to 80 lower-case letters, digits and hyphens, and start with a letter or digit. Store it again with such a name.',
       )
       assert.isNull((yield* follow(kernel, thread, stored.id)).page)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

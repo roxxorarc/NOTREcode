@@ -36,7 +36,7 @@ const State = Schema.Struct({
   }),
 })
 const schemes = ['light', 'dark'] as const
-const off = 'Changes here are not saved: the plugin that saves them is off. Enable it with notre plugins enable shared-panels.'
+const off = 'Not saved: the plugin that saves them is off. Enable it with notre plugins enable shared-panels.'
 
 /** The counters the page shows; a panel behind another one on a phone is not one of them. */
 const counters = (page: Page) =>

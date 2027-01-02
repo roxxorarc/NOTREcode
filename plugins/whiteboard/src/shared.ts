@@ -297,9 +297,9 @@ const boardPanel = (stored: (boardId: string) => Effect.Effect<StoredBoard | und
       Effect.map(Schema.is(Schema.String.check(Schema.isUUID()))(id) ? stored(id) : Effect.undefined, board => {
         if (board === undefined || !isOwner(board.summary, { thread, project })) return undefined
         if (board.summary.deletedAt !== null)
-          return { panel: id, closed: { text: 'This board is in Recently deleted; restore it to draw on it.', superseded: false } }
+          return { panel: id, closed: { text: 'This board is in Recently deleted. Restore it to draw.', superseded: false } }
         if (!board.copied)
-          return { panel: id, closed: { text: 'This board is being made ready to draw on together; open it again in a moment.', superseded: false } }
+          return { panel: id, closed: { text: 'Getting this board ready. Open it again in a moment.', superseded: false } }
         return { panel: id }
       }),
   })
