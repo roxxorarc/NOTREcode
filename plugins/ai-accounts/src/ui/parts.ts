@@ -161,9 +161,9 @@ const signInEnd = (input: { readonly view: AccountView; readonly now: number }):
 /** A working account whose sign-in is near its end, or past it, is not simply fine: its dot says so, in words. */
 const endingStatus = (input: { readonly view: AccountView; readonly status: AccountStatus; readonly now: number }): AccountStatus => {
   const when = signInEnd(input)?.when
-  return input.status.health === 'healthy' && (when === 'soon' || when === 'passed')
-    ? { ...input.status, health: 'ending', label: 'Sign-in ending' }
-    : input.status
+  if (input.status.health !== 'healthy') return input.status
+  if (when === 'passed') return { ...input.status, health: 'ending', label: 'Signed out' }
+  return when === 'soon' ? { ...input.status, health: 'ending', label: 'Sign-in ending' } : input.status
 }
 
 /**

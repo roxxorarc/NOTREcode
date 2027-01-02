@@ -206,7 +206,7 @@ describe('AI accounts panel', () => {
         .expect(Locator.inside(Locator.attr('data-account-row', 'near'), Locator.attr('data-part', 'account-state')))
         .toHaveText('Sign-in ending')
         .expect(Locator.inside(Locator.attr('data-account-row', 'past'), Locator.attr('data-part', 'account-state')))
-        .toHaveText('Sign-in ending')
+        .toHaveText('Signed out')
         .expect(Locator.inside(Locator.attr('data-account-row', 'later'), Locator.attr('data-part', 'account-state')))
         .toHaveText('')
     }),
