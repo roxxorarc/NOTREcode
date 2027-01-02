@@ -24,6 +24,8 @@ const opened = (scoped: string | undefined) =>
       ReadOpening,
       VcsHistoryMessage.Opened({
         revision: '',
+        from: '',
+        to: '',
         thread: '',
         pick: '',
         query: '',
@@ -90,6 +92,8 @@ describe('VCS history and the page’s project scope', () => {
         ReadOpening,
         VcsHistoryMessage.Opened({
           revision: '',
+          from: '',
+          to: '',
           thread: '',
           pick: '',
           query: '',

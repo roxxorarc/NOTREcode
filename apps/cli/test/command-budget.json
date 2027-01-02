@@ -1343,6 +1343,7 @@
     "threads facts": "the fixture cannot answer threads",
     "threads seen-many": "the fixture cannot answer threads",
     "threads titles": "the fixture cannot answer threads",
+    "vcs compare": "the fixture cannot answer from, to",
     "vcs paths": "the fixture cannot answer the vcs.paths operation (not registered in this boot)",
     "vcs resolve-source": "the fixture cannot answer the vcs.resolveSource operation (not registered in this boot)",
     "memory history": "the fixture cannot answer the memory.history operation (not registered in this boot)",

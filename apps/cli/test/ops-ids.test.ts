@@ -646,6 +646,7 @@ usage.watchThread
 vcs.abandon
 vcs.abandon.set
 vcs.bookmark.set
+vcs.compare
 vcs.describe
 vcs.describe.set
 vcs.diff

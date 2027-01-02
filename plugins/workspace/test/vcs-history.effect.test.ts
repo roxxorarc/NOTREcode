@@ -19,7 +19,9 @@ import VcsHistoryIsland, {
   RunAbandonSet,
   RunDescribeSet,
   RunRewrite,
+  ReadComparedPatch,
   ReadOpening,
+  RunCompare,
   RunWrite,
   ShowRevision,
   VcsHistoryEvents,
@@ -154,8 +156,20 @@ const thread = 'thread-1'
 const follows = { root: '', thread }
 
 /** What a panel opens with: no thread of its own, no pick in the address bar, `thread-1` focused. */
-const opening = (fields: Partial<{ revision: string; thread: string; pick: string; query: string; landed: string; avatars: string; focused: string }> = {}) =>
-  VcsHistoryMessage.Opened({ revision: '', thread: '', pick: '', query: '', landed: '', avatars: '', focused: thread, ...fields })
+const opening = (
+  fields: Partial<{
+    revision: string
+    from: string
+    to: string
+    asked: boolean
+    thread: string
+    pick: string
+    query: string
+    landed: string
+    avatars: string
+    focused: string
+  }> = {},
+) => VcsHistoryMessage.Opened({ revision: '', from: '', to: '', thread: '', pick: '', query: '', landed: '', avatars: '', focused: thread, ...fields })
 
 /** The panel as it opens: its reads resolved, so each scene drives only the interaction it is about. */
 const opened = (vcs: VcsKind = 'jj', log = logOf(vcs)) =>
@@ -354,7 +368,7 @@ describe('VCS graph on Effect UI', () => {
       )
       s.expect(Locator.attr('data-vcs-patch', 'Patch of src/a.ts')).toHaveText(/export const a = 1/)
       s.expect(Locator.attr('data-line', 'add')).toHaveCount(1)
-      // The tree view puts each file under its folder; Full diff reads the whole revision.
+      // The tree view puts each file under its folder; All changes reads the whole revision.
       s.click(Locator.attr('data-vcs-files-view', 'tree'))
       s.expect(Locator.attr('data-vcs-folder', 'src')).toExist()
       s.click(Locator.attr('data-vcs-action', 'full-diff'))
@@ -492,7 +506,7 @@ describe('VCS graph on Effect UI', () => {
           : VcsRowMenu.entries(log, merge)
               .flat()
               .map(entry => entry.value),
-        ['full-diff', 'focus', 'copy'],
+        ['full-diff', 'compare', 'focus', 'copy'],
         'the row menu keeps its reads and offers no rewrite',
       )
       const story = yield* Story.make(VcsHistoryNoDeps, {})
@@ -854,6 +868,7 @@ describe('VCS graph on Effect UI', () => {
           entries.map(entry => [entry.value, entry.label, entry.disabled]),
           [
             ['full-diff', 'Show all changes', false],
+            ['compare', 'Compare with…', false],
             ['focus', 'Focus history leading here', false],
             ['bookmark', 'Set branch…', false],
             ['tag', 'Set tag…', false],
@@ -861,13 +876,13 @@ describe('VCS graph on Effect UI', () => {
             ['copy', 'Copy commit ID', false],
           ],
         )
-        // Git's uncommitted row has no commit yet: its diff is all it offers.
+        // Git's uncommitted row has no commit yet: its diff and the comparison are all it offers.
         const uncommitted = { ...(merge ?? git.revisions[0]), changeId: '@', commitId: '@' }
         assert.deepStrictEqual(
           VcsRowMenu.entries(git, uncommitted)
             .flat()
             .map(entry => entry.value),
-          ['full-diff'],
+          ['full-diff', 'compare'],
         )
       })
     }),
@@ -1446,6 +1461,253 @@ describe('VCS graph on Effect UI', () => {
   )
 })
 
+/** VISION 10.74: two revisions compared, and what the panel shows kept in the address bar. */
+describe('comparing two revisions', () => {
+  const pair = { root, from: 'bbbbbbbb', to: 'aaaaaaaa' }
+  const result = {
+    from: { changeId: 'bbbbbbbb', commitId: 'c-b', description: 'fix: b' },
+    to: { changeId: 'aaaaaaaa', commitId: 'c-a', description: 'feat: a\n\nwith a body' },
+    files: [
+      { path: 'src/a.ts', previousPath: null, status: 'modified' as const, additions: 3, deletions: 1 },
+      { path: 'src/new.ts', previousPath: 'src/old.ts', status: 'renamed' as const, additions: 1, deletions: 0 },
+    ],
+    fileCount: 2,
+  }
+  const compared = VcsHistoryMessage.Compared({ from: pair.from, to: pair.to, result })
+  const option = (changeId: string) => Locator.inside(row(changeId), Locator.attr('role', 'option'))
+  const opensPair = vcsUrl.save({ from: pair.from, to: pair.to }, 'push')
+
+  /** The panel as `fields` opens it, its log read. */
+  const openedOn = (fields: Parameters<typeof opening>[0]) =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null })).resolve(ReadOpening, opening(fields))
+      if (fields?.asked === true) s.emitted(IslandEvents.PanelMoved({ params: { revision: '' } }))
+
+      return s
+        .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+    })
+
+  it.effect('scene: Compare with… then the second row shows the files between them, older to newer, and a file opens its patch', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(option('aaaaaaaa')).resolve(vcsUrl.writing, undefined)
+      s.resolve(ShowRevision, VcsHistoryMessage.Shown({ detail: { changeId: 'aaaaaaaa', description: 'feat: a', files: [] } }))
+      s.click(Locator.attr('data-vcs-action', 'compare')).expectHas(HtmlCommand.Focus)
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-vcs-compare-pick', 'aaaaaaaa')).toHaveText('Pick the revision to compare aaaa with.')
+
+      // The arrows move, Enter presses the row: the same click. The older revision of the two is the one compared from.
+      s.click(option('bbbbbbbb')).expectHas(opensPair).expectHas(RunCompare.make(pair))
+      s.resolve(vcsUrl.writing, undefined).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-vcs-rows')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-compare', 'bbbbbbbb..aaaaaaaa')).toHaveAttribute('aria-busy', 'true')
+      s.resolve(RunCompare, compared)
+      s.expect(Locator.attr('data-vcs-compare-from')).toHaveText('fix: b')
+      s.expect(Locator.attr('data-vcs-compare-to')).toHaveText('feat: a')
+      s.expect(Locator.attr('data-vcs-file-count')).toHaveText('2')
+      s.expect(Locator.attr('data-vcs-renamed-from')).toHaveText('from src/old.ts')
+
+      s.click(Locator.inside(Locator.attr('data-vcs-file', 'src/new.ts'), Locator.attr('aria-expanded')))
+      s.expectExact(ReadComparedPatch.make({ ...pair, path: 'src/new.ts', previousPath: 'src/old.ts' }))
+      s.resolve(
+        ReadComparedPatch,
+        VcsHistoryMessage.Patched({ changeId: 'bbbbbbbb..aaaaaaaa', path: 'src/new.ts', patch: '@@ -1 +1 @@\n+more', truncated: false }),
+      )
+      s.expect(Locator.attr('data-vcs-patch', 'Patch of src/new.ts')).toExist()
+
+      // Swapped, it reads the other way; closed, the list is back with the focus on the row compared to.
+      s.click(Locator.attr('data-vcs-action', 'swap-compare'))
+      s.expectExact(vcsUrl.save({ from: pair.to, to: pair.from }), RunCompare.make({ root, from: pair.to, to: pair.from }))
+      s.resolve(vcsUrl.writing, undefined).resolve(
+        RunCompare,
+        VcsHistoryMessage.Compared({ from: pair.to, to: pair.from, result: { ...result, files: [], fileCount: 0 } }),
+      )
+      s.expect(Locator.attr('data-vcs-files', '0')).toHaveText('No files changed')
+      s.click(Locator.attr('data-vcs-action', 'close-compare')).expectHas(vcsUrl.save({ from: '', to: '' }, 'push'))
+      s.resolve(vcsUrl.writing, undefined).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-vcs-rows', '6')).toExist()
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: the details offer it to a phone; Escape and Cancel leave the pick, and a revision is not compared with itself', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('git')
+      const pick = Locator.attr('data-vcs-compare-pick')
+      s.click(option('aaaaaaaa')).expectHas(vcsUrl.save({ revision: 'aaaaaaaa' }))
+      s.resolve(vcsUrl.writing, undefined).resolve(
+        ShowRevision,
+        VcsHistoryMessage.Shown({ detail: { changeId: 'aaaaaaaa', description: 'feat: a', files: [] } }),
+      )
+      const start = () => s.click(Locator.attr('data-vcs-action', 'compare')).resolve(HtmlCommand.Focus, { found: true })
+      start()
+      s.expect(pick).toExist()
+      s.keydown(option('bbbbbbbb'), 'Escape')
+      s.expect(pick).toBeAbsent()
+      start()
+      s.click(Locator.attr('data-vcs-action', 'cancel-compare'))
+      s.expect(pick).toBeAbsent()
+      start()
+      s.click(option('aaaaaaaa'))
+      s.expect(pick).toExist()
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('Pick another revision: this one is already the first.')
+
+      // Read again, the pick stays while the list still holds it, and goes with the revision when it left.
+      const reload = (log: ReturnType<typeof logOf>) => {
+        s.click(Locator.attr('data-vcs-action', 'refresh'))
+        s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log, now }))
+          .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+          .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      }
+      const log = logOf('git')
+      reload(log)
+      s.expect(pick).toExist()
+      reload({ ...log, revisions: log.revisions.filter(each => each.changeId !== 'aaaaaaaa') })
+      s.resolve(vcsUrl.writing, undefined)
+      s.expect(pick).toBeAbsent()
+    }),
+  )
+
+  it('every row offers it: git commits and uncommitted changes, jj changes, and a project read in place of a removed workspace', () => {
+    const offered = (log: ReturnType<typeof logOf>, changeId: string) =>
+      log.revisions
+        .filter(each => each.changeId === changeId)
+        .flatMap(each => VcsRowMenu.entries(log, { ...each, changeId: log.vcs === 'git' && changeId === 'wwwwwwww' ? '@' : changeId }))
+        .flat()
+        .some(each => each.value === 'compare' && !each.disabled)
+    assert.isTrue(offered(logOf('git'), 'aaaaaaaa'))
+    assert.isTrue(offered(logOf('git'), 'wwwwwwww'))
+    assert.isTrue(offered(logOf('jj'), 'kkkkkkkk'))
+    assert.isTrue(offered(logOf('jj', defaultLandmarks, '/gone'), 'aaaaaaaa'))
+  })
+
+  it.effect('scene: a link or a reload comes back to the pair, and one that no longer exists says so with a way back', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn({ from: pair.from, to: pair.to })
+      s.expectExact(RunCompare.make(pair))
+      const problem = { message: 'Revision bbbbbbbb no longer exists in /work/app.', hint: 'Pick two revisions the graph lists.' }
+      // An answer about another pair is not this one's.
+      s.subscription('vcsPickUrl', VcsHistoryMessage.CompareFailed({ from: 'x', to: 'y', problem: { message: 'stale', hint: '' } }))
+      s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
+      s.resolve(RunCompare, VcsHistoryMessage.CompareFailed({ from: pair.from, to: pair.to, problem }))
+      s.expect(Locator.attr('data-vcs-problem')).toHaveText(problem.message)
+      s.expect(Locator.attr('data-vcs-hint')).toHaveText(problem.hint)
+      s.click(Locator.attr('data-vcs-action', 'close-compare')).resolve(vcsUrl.writing, undefined).resolve(HtmlCommand.Focus, { found: false })
+      s.expect(Locator.attr('data-vcs-rows', '6')).toExist()
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: Back and Forward open and close the comparison and move the selection', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const at = (fields: { revision?: string; from?: string; to?: string }) =>
+        s.subscription('vcsPickUrl', VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '', from: '', to: '', ...fields }))
+      at({ from: pair.from, to: pair.to }).expectExact(RunCompare.make(pair))
+      s.resolve(RunCompare, compared)
+      at({ from: pair.from, to: pair.to }).expectNone()
+      at({ revision: 'aaaaaaaa' }).expectHas(ShowRevision.make({ root, changeId: 'aaaaaaaa' }))
+      s.resolve(ShowRevision, VcsHistoryMessage.Shown({ detail: { changeId: 'aaaaaaaa', description: 'feat: a', files: [] } }))
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.attr('data-vcs-compare')).toBeAbsent()
+      s.expect(option('aaaaaaaa')).toHaveAttribute('aria-current', 'true')
+      at({}).expectNone()
+      s.expect(Locator.attr('data-vcs-detail')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a revision the repository no longer holds says so over the graph; one an opener asked for is taken off the panel', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn({ revision: 'zzzz', asked: true })
+      s.resolve(LoadLog, VcsHistoryMessage.LoadFailed({ problem: { message: "jj: Revision `zzzz` doesn't exist", hint: '' } }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('Revision zzzz no longer exists in this repository')
+      s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
+      // The view it had is read again, without the revset that named the missing revision.
+      s.expectExact(LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('Revision zzzz no longer exists in this repository')
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: a read that fails for another reason keeps that reason, and does not say the revision is gone', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn({ revision: 'zzzz', asked: true })
+      s.resolve(LoadLog, VcsHistoryMessage.LoadFailed({ problem: { message: 'jj: Change ID `zzzz` is divergent', hint: 'Name a commit id.' } }))
+      s.expect(Locator.attr('data-vcs-notice')).toBeAbsent()
+      s.expect(Locator.attr('data-vcs-problem')).toHaveText('jj: Change ID `zzzz` is divergent')
+      s.expectNone()
+    }),
+  )
+
+  it.effect('scene: Back to a revision the view leaves out reads around it and selects it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.subscription('vcsPickUrl', VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: 'zzzz', from: '', to: '' }))
+      const [first, ...rest] = logOf('jj').revisions
+      assert.isDefined(first)
+      const around = { ...logOf('jj'), revisions: [{ ...first, changeId: 'zzzz', commitId: 'c-z' }, ...rest] }
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: around, now }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      s.expectHas(ShowRevision.make({ root, changeId: 'zzzz' }))
+      s.resolve(ShowRevision, VcsHistoryMessage.Shown({ detail: { changeId: 'zzzz', description: 'feat: z', files: [] } }))
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(option('zzzz')).toHaveAttribute('aria-current', 'true')
+    }),
+  )
+
+  it.effect('story: picking a rebase destination ends the pick of a comparison', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(ReadOpening, opening())
+        .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'compare' }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'rebase' }))
+      assert.deepStrictEqual([s.model.picking, s.model.comparing], ['aaaaaaaa', null])
+      s.expectNone()
+    }),
+  )
+
+  it.effect('story: the row menu starts the pick; another repository leaves the selection and the pair, in the address bar too', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(ReadOpening, opening())
+        .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
+        .resolve(LoadLastFetch, VcsHistoryMessage.LastFetchFailed({ root }))
+        .resolve(LoadLogPullRequests, VcsHistoryMessage.PullRequestsFailed({ root }))
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'compare' }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      assert.strictEqual(s.model.comparing, 'aaaaaaaa')
+      s.send(VcsHistoryMessage.ClickedRow({ changeId: 'bbbbbbbb' }))
+        .resolve(vcsUrl.writing, undefined)
+        .resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(RunCompare, compared)
+      s.send(VcsHistoryMessage.PickedRoot({ root: '/work/other' }))
+      assert.isNull(s.model.compare)
+      s.expectExact(
+        vcsUrl.save({ root: '/work/other', revision: '', from: '', to: '' }, 'push'),
+        LoadLog.make({ root: '/work/other', thread: '', revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
+      )
+      s.resolve(vcsUrl.writing, undefined)
+      s.resolve(LoadLog, VcsHistoryMessage.LoadFailed({ problem: { message: 'gone', hint: '' } }))
+    }),
+  )
+})
+
 /**
  * Owner 2026-12-04: "if user selected something explicitly then stay on the selected one; otherwise default either to
  * none or to the focused thread". The pick is the panel's own URL line, so a reload, a phone redraw and Back keep it.
@@ -1555,7 +1817,7 @@ describe('which repository the VCS graph reads', () => {
       const s = yield* story({}, LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }))
       s.send(VcsHistoryMessage.PickedRoot({ root: other }))
       s.expectExact(
-        vcsUrl.save({ root: other, revision: '' }, 'push'),
+        vcsUrl.save({ root: other, revision: '', from: '', to: '' }, 'push'),
         LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
       s.resolve(vcsUrl.writing, undefined)
@@ -1567,7 +1829,7 @@ describe('which repository the VCS graph reads', () => {
       assert.strictEqual(s.model.root, other)
       s.send(VcsHistoryMessage.PickedRoot({ root: 'follow' }))
       s.expectExact(
-        vcsUrl.save({ root: '', revision: '' }, 'push'),
+        vcsUrl.save({ root: '', revision: '', from: '', to: '' }, 'push'),
         LoadLog.make({ root: '', thread: 'thread-2', revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
       assert.isNull(s.model.root)
@@ -1582,9 +1844,9 @@ describe('which repository the VCS graph reads', () => {
     Effect.gen(function* () {
       const s = yield* story({ pick: other }, LoadLog.make({ root: other, thread: '', revset: '', hideEmpty: true, hideLanded: true, limit: 200 }))
       assert.strictEqual(s.model.root, other)
-      s.send(VcsHistoryMessage.PickedByUrl({ root: other, q: '', landed: '', avatars: '', revision: '' }))
+      s.send(VcsHistoryMessage.PickedByUrl({ root: other, q: '', landed: '', avatars: '', revision: '', from: '', to: '' }))
       s.expectNone()
-      s.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '' })).expectExact(
+      s.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '', from: '', to: '' })).expectExact(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
       assert.isNull(s.model.root)
@@ -1598,7 +1860,7 @@ describe('which repository the VCS graph reads', () => {
     Effect.gen(function* () {
       const s = yield* story({ landed: 'show' }, LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: false, limit: 200 }))
       assert.isTrue(s.model.showLanded)
-      s.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '' })).expectExact(
+      s.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '', from: '', to: '' })).expectExact(
         LoadLog.make({ ...follows, revset: '', hideEmpty: true, hideLanded: true, limit: 200 }),
       )
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
@@ -1631,33 +1893,36 @@ describe('which repository the VCS graph reads', () => {
       const beside = yield* story({ avatars: vcsUrl.decode({ instance: 'p4', search }).avatars }, read)
       assert.isTrue(beside.model.showAvatars)
       // Back over the choice shows them again without a read; the default leaves the address bar.
-      again.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '' })).expectNone()
+      again.send(VcsHistoryMessage.PickedByUrl({ root: '', q: '', landed: '', avatars: '', revision: '', from: '', to: '' })).expectNone()
       assert.isTrue(again.model.showAvatars)
       assert.notInclude(PanelUrl.apply({ search, patch: vcsUrl.patch({ instance: 'p0', values: { avatars: '' } }) }), 'avatars')
     }),
   )
 
   it('two panels keep their own pick, search, Show landed and avatars, each under its own panel id', () => {
+    const nothing = { revision: '', from: '', to: '' }
     const one = PanelUrl.apply({ search: '', patch: vcsUrl.patch({ instance: 'p0', values: { root: other } }) })
     const both = PanelUrl.apply({
       search: one,
       patch: vcsUrl.patch({ instance: 'p4', values: { root: 'C:/work/win', q: 'fix', landed: 'show', avatars: 'hide', revision: 'aaaaaaaa' } }),
     })
-    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: both }), { root: other, q: '', landed: '', avatars: '', revision: '' })
+    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: both }), { root: other, q: '', landed: '', avatars: '', ...nothing })
     assert.deepStrictEqual(vcsUrl.decode({ instance: 'p4', search: both }), {
       root: 'C:/work/win',
       q: 'fix',
       landed: 'show',
       avatars: 'hide',
+      ...nothing,
       revision: 'aaaaaaaa',
     })
     const cleared = PanelUrl.apply({ search: both, patch: vcsUrl.patch({ instance: 'p0', values: { root: '' } }) })
-    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: cleared }), { root: '', q: '', landed: '', avatars: '', revision: '' })
+    assert.deepStrictEqual(vcsUrl.decode({ instance: 'p0', search: cleared }), { root: '', q: '', landed: '', avatars: '', ...nothing })
     assert.deepStrictEqual(vcsUrl.decode({ instance: 'p4', search: cleared }), {
       root: 'C:/work/win',
       q: 'fix',
       landed: 'show',
       avatars: 'hide',
+      ...nothing,
       revision: 'aaaaaaaa',
     })
   })

@@ -661,6 +661,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "vcs.abandon",
   "vcs.abandon.set",
   "vcs.bookmark.set",
+  "vcs.compare",
   "vcs.describe",
   "vcs.describe.set",
   "vcs.diff",
@@ -1204,6 +1205,7 @@ export type Window = { readonly id: string; readonly label: string; readonly use
 export type VcsAbandonOutput = { readonly root: string; readonly vcs: "jj" | "git"; readonly output: string }
 export type FailedItem2 = { readonly revision: string; readonly message: string; readonly hint: string }
 export type VcsBookmarkSetInput = { readonly root?: string; readonly thread?: string; readonly name: string; readonly revision: string }
+export type From = { readonly changeId: string; readonly commitId: string; readonly description: string }
 export type VcsDuplicateInput = { readonly root?: string; readonly thread?: string; readonly revision: string }
 export type IncomingItem = { readonly from: number; readonly to: number; readonly color: number; readonly terminal: boolean }
 export type PullRequest = { readonly number: number; readonly title: string; readonly url: string; readonly state: "open" | "closed" | "merged"; readonly author: string; readonly crossRepository: boolean; readonly headRef: string; readonly baseRef: string; readonly headCommitId: string; readonly baseCommitId: string; readonly mergeBaseCommitId: string; readonly headName: string; readonly baseName: string }
@@ -1917,9 +1919,10 @@ export interface ExposedOperations {
   readonly "vcs.abandon": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly confirm: true }; readonly output: VcsAbandonOutput }
   readonly "vcs.abandon.set": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revisions: ReadonlyArray<string>; readonly confirm: true }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly abandoned: ReadonlyArray<string>; readonly failed: ReadonlyArray<FailedItem2> } }
   readonly "vcs.bookmark.set": { readonly kind: "mutation"; readonly input: VcsBookmarkSetInput; readonly output: VcsAbandonOutput }
+  readonly "vcs.compare": { readonly kind: "query"; readonly input: { readonly root?: string; readonly thread?: string; readonly from: string; readonly to: string }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly from: From; readonly to: From; readonly files: ReadonlyArray<{ readonly path: string; readonly status: "added" | "modified" | "deleted" | "renamed" | "copied"; readonly additions: number | null; readonly deletions: number | null; readonly previousPath: string | null }>; readonly fileCount: number } }
   readonly "vcs.describe": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly message: string }; readonly output: VcsAbandonOutput }
   readonly "vcs.describe.set": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly revisions: ReadonlyArray<string>; readonly message: string }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly described: ReadonlyArray<string>; readonly failed: ReadonlyArray<FailedItem2> } }
-  readonly "vcs.diff": { readonly kind: "query"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly path?: string }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly patch: string; readonly truncated: boolean } }
+  readonly "vcs.diff": { readonly kind: "query"; readonly input: { readonly root?: string; readonly thread?: string; readonly revision: string; readonly path?: string; readonly from?: string; readonly previousPath?: string }; readonly output: { readonly root: string; readonly vcs: "jj" | "git"; readonly patch: string; readonly truncated: boolean } }
   readonly "vcs.duplicate": { readonly kind: "mutation"; readonly input: VcsDuplicateInput; readonly output: VcsAbandonOutput }
   readonly "vcs.edit": { readonly kind: "mutation"; readonly input: VcsDuplicateInput; readonly output: VcsAbandonOutput }
   readonly "vcs.fetch": { readonly kind: "mutation"; readonly input: { readonly root?: string; readonly thread?: string; readonly remote?: string }; readonly output: VcsAbandonOutput }

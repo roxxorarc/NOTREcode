@@ -84,7 +84,7 @@ export const makeThreadContent = (options: ThreadGuardsOptions): ReadonlyArray<E
       }),
     ),
 
-    ...['vcs.log', 'vcs.show', 'vcs.diff', 'vcs.file'].map(id => inRepository(id, 'read')),
+    ...['vcs.log', 'vcs.show', 'vcs.diff', 'vcs.compare', 'vcs.file'].map(id => inRepository(id, 'read')),
     inRepository('vcs.pullRequest.refs', 'steer'),
     ...['vcs.resolveSource', 'vcs.snapshot', 'code.definition', 'code.hover', 'code.outline', 'code.references'].map(id =>
       guarded(id, Sourced, ({ source, owner }, who) => worst([onRepository(who, source, asReader), ...named(who, owner?.thread ?? undefined)])),

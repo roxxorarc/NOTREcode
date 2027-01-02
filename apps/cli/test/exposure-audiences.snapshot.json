@@ -684,6 +684,7 @@
     "usage.threadRoutes",
     "usage.threadTiming",
     "usage.watchThread",
+    "vcs.compare",
     "vcs.diff",
     "vcs.file",
     "vcs.lastFetch",

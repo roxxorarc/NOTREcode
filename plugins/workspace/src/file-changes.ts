@@ -1,3 +1,4 @@
+import { Option, Schema } from 'effect'
 import type { VcsFileChange } from './vcs-contracts.ts'
 
 /** A changed file as a summary line names it, before its lines are counted. */
@@ -59,5 +60,68 @@ const exactFromGitNameStatus = (output: string): Array<ExactPathChange> =>
     return { path: paths.join(' => '), previousPath: null, status: statusOf(status.slice(0, 1)) }
   })
 
+/** Added and removed lines, as `git diff --numstat` counts them; null for a binary file. */
+interface LineCounts {
+  readonly additions: number | null
+  readonly deletions: number | null
+}
+
+/** `git diff --name-status -z`: NUL-separated, so no path is quoted; a rename or a copy names two. */
+const exactFromGitNames = (output: string): Array<ExactPathChange> => {
+  const fields = output.split('\0')
+  const changes: Array<ExactPathChange> = []
+  for (let at = 0; at + 1 < fields.length;) {
+    const letter = (fields[at] ?? '').slice(0, 1)
+    const moved = letter === 'R' || letter === 'C'
+    const path = fields[at + (moved ? 2 : 1)] ?? ''
+    changes.push({ path, previousPath: moved ? (fields[at + 1] ?? '') : null, status: statusOf(letter) })
+    at += moved ? 3 : 2
+  }
+  return changes
+}
+
+/** `git diff --numstat -z`, by the path a file has now: a rename leaves the path field empty and names its two after it. */
+const countsFromGitNumstat = (output: string): ReadonlyMap<string, LineCounts> => {
+  const fields = output.split('\0')
+  const counts = new Map<string, LineCounts>()
+  const count = (text: string) => (text === '-' ? null : Number(text))
+  for (let at = 0; at + 1 < fields.length;) {
+    const [additions = '-', deletions = '-', ...rest] = (fields[at] ?? '').split('\t')
+    const named = rest.join('\t')
+    counts.set(named === '' ? (fields[at + 2] ?? '') : named, { additions: count(additions), deletions: count(deletions) })
+    at += named === '' ? 3 : 1
+  }
+  return counts
+}
+
+const JjChangedPath = Schema.fromJsonString(Schema.Struct({ status: Schema.String, from: Schema.String, to: Schema.String }))
+/** How jj's templates name a file's change. */
+const jjStatus = (named: string): VcsFileChange['status'] =>
+  named === 'removed' ? 'deleted' : named === 'added' || named === 'renamed' || named === 'copied' ? named : 'modified'
+
+/** One JSON line per file (`jj diff -T`): the summary shortens a rename to `src/{a => b}`, which names neither path. */
+const jjChangedPathTemplate = '"{\\"status\\":" ++ json(status) ++ ",\\"from\\":" ++ json(source.path()) ++ ",\\"to\\":" ++ json(target.path()) ++ "}\\n"'
+
+const exactFromJjPaths = (output: string): Array<ExactPathChange> =>
+  lines(output).flatMap(line =>
+    Option.match(Schema.decodeUnknownOption(JjChangedPath)(line), {
+      onNone: () => [],
+      onSome: ({ from, to, status }) => {
+        const named = jjStatus(status)
+        return [{ path: to, previousPath: named === 'renamed' || named === 'copied' ? from : null, status: named }]
+      },
+    }),
+  )
+
 /** The changed files of a revision or a workspace, read from either VCS's own summary. */
-export const FileChanges = { exactFromGitNameStatus, exactFromJjSummary, fromJjSummary, fromGitNameStatus, statusOf }
+export const FileChanges = {
+  countsFromGitNumstat,
+  exactFromGitNames,
+  exactFromGitNameStatus,
+  exactFromJjPaths,
+  exactFromJjSummary,
+  fromJjSummary,
+  fromGitNameStatus,
+  jjChangedPathTemplate,
+  statusOf,
+}

@@ -36,6 +36,8 @@ import {
   vcsAbandonSet,
   vcsDescribeSet,
   vcsBookmarkSet,
+  vcsCompare,
+  VcsComparedFile,
   vcsDescribe,
   vcsDiff,
   vcsDuplicate,
@@ -77,6 +79,10 @@ import { pullRequestNumberOf } from './revision-pull-requests.ts'
  * `--project`), labelled "Server project"; with none, nothing, never a guess. The pick, the search, Show landed and
  * the avatars and open revision are the panel's URL state (`p.vcs-history.<panel>.root`, `.q`, `.landed`, `.avatars`, `.revision`), so a reload, a phone
  * redraw and Back keep them and two panels keep their own.
+ *
+ * Compare with… (VISION 10.74) picks a second revision and draws the files between the two in the list's place, read by
+ * `vcs.compare`, each patch by `vcs.diff` with `from`. The selected revision and the compared pair are URL state too
+ * (`.revision`, `.from`, `.to`), so a link, a reload and Back come back to them.
  */
 
 /** The panel's link parameters: the thread and the revision a link opens it on. */
@@ -84,23 +90,28 @@ const urlParams = PluginUrl.declare({ threadId: Schema.String, revision: Schema.
 
 /**
  * This panel's shareable state: its picked repository (`''`: none), its search over the revisions, whether the landed
- * ones are shown (`'show'`: the trunk's ancestors listed; `''`: hidden, the default) and whether the contributor avatars
- * are hidden (`'hide'`; `''`: shown, the default).
+ * ones are shown (`'show'`: the trunk's ancestors listed; `''`: hidden, the default), whether the contributor avatars
+ * are hidden (`'hide'`; `''`: shown, the default), the selected revision and the two compared (`''`: none).
  */
 export const vcsUrl = PanelUrl.make({
   plugin: 'vcs-history',
-  fields: { root: Schema.String, q: Schema.String, landed: Schema.String, avatars: Schema.String, revision: Schema.String },
-  defaults: { root: '', q: '', landed: '', avatars: '', revision: '' },
+  fields: {
+    root: Schema.String,
+    q: Schema.String,
+    landed: Schema.String,
+    avatars: Schema.String,
+    revision: Schema.String,
+    from: Schema.String,
+    to: Schema.String,
+  },
+  defaults: { root: '', q: '', landed: '', avatars: '', revision: '', from: '', to: '' },
 })
 
-// Only an id may reach the around-revision query from panel state.
-const revisionFromUrl = (value: string) => (/^[a-z0-9]{1,64}$/u.test(value) ? value : '')
+// Only an id, or `@` for git's uncommitted changes, may reach the around-revision query from panel state.
+const revisionFromUrl = (value: string) => (/^(?:@|[a-z0-9]{1,64})$/u.test(value) ? value : '')
 
 /** The picker's value that clears a pick: roots are absolute paths, so it names none. */
 const followValue = 'follow'
-
-/** The panel this island is drawn as; `''` outside a layout. */
-const instanceId = Effect.map(Effect.serviceOption(IslandInstance), Option.match({ onNone: () => '', onSome: instance => instance.id }))
 
 const Log = Schema.Struct({
   root: Schema.String,
@@ -129,6 +140,14 @@ const landedHiddenLabel = (model: VcsHistoryModel): string => {
 const Detail = Schema.Struct({ changeId: Schema.String, description: Schema.String, files: Schema.Array(VcsFileChange) })
 type Detail = typeof Detail.Type
 
+/** What `vcs.compare` answered about two revisions. */
+const Comparison = Schema.Struct({
+  from: Schema.Struct({ changeId: Schema.String, commitId: Schema.String, description: Schema.String }),
+  to: Schema.Struct({ changeId: Schema.String, commitId: Schema.String, description: Schema.String }),
+  files: Schema.Array(VcsComparedFile),
+  fileCount: Schema.Int,
+})
+
 /** A repository the picker offers: this installation's own root first, then each thread workspace. */
 const RootOption = Schema.Struct({ root: Schema.String, label: Schema.String })
 type RootOption = typeof RootOption.Type
@@ -138,8 +157,10 @@ const Problem = Schema.Struct({ message: Schema.String, hint: Schema.String })
 type Problem = typeof Problem.Type
 
 const Hinted = Schema.Struct({ hint: Schema.String })
+/** What git or jj printed: the error's own words are only its hint, which names no cause. */
+const Printed = Schema.Struct({ stderr: Schema.String.check(Schema.isNonEmpty()) })
 const problemOf = (error: unknown): Problem => ({
-  message: describeError(error),
+  message: Option.match(Schema.decodeUnknownOption(Printed)(error), { onNone: () => describeError(error), onSome: printed => printed.stderr.trim() }),
   hint: Option.match(Schema.decodeUnknownOption(Hinted)(error), { onNone: () => '', onSome: hinted => hinted.hint }),
 })
 
@@ -161,8 +182,19 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ClickedRefresh: {},
   /** A pick in the repository picker: a root, or `follow` to follow the thread again. */
   PickedRoot: { root: Schema.String },
-  /** Back or Forward changed the address bar: this panel's pick there (`''` for none), its search and whether it shows the landed revisions and the avatars. */
-  PickedByUrl: { root: Schema.String, q: Schema.String, landed: Schema.String, avatars: Schema.String, revision: Schema.String },
+  /**
+   * Back or Forward changed the address bar: this panel's pick there (`''` for none), its search, whether it shows the
+   * landed revisions and the avatars, its selected revision and the two it compares.
+   */
+  PickedByUrl: {
+    root: Schema.String,
+    q: Schema.String,
+    landed: Schema.String,
+    avatars: Schema.String,
+    revision: Schema.String,
+    from: Schema.String,
+    to: Schema.String,
+  },
   /** The page's focused thread now (`''` for none). */
   FollowedThread: { threadId: Schema.String },
   /**
@@ -202,12 +234,17 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   TypedRevset: { revset: Schema.String },
   AppliedRevset: {},
   /**
-   * What the panel opened with: the revision a revision chip's click asked for (`''` for none), its own thread
+   * What the panel opened with: the revision a revision chip's click asked for, else the one the address bar names (`''`
+   * for none), the two compared there, its own thread
    * (`IslandParams['threadId']`), its pick, its search and whether it shows the landed revisions and the avatars in the
    * address bar, and the page's focused thread, each `''` for none.
    */
   Opened: {
     revision: Schema.String,
+    from: Schema.String,
+    to: Schema.String,
+    /** The revision came with the panel's params: taken off them once shown, so a reload returns to what the panel shows then. */
+    asked: Schema.optionalKey(Schema.Boolean),
     thread: Schema.String,
     pick: Schema.String,
     query: Schema.String,
@@ -249,6 +286,14 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   CancelledDraft: {},
   /** Rebase branch onto…: the next row pressed is the destination; Cancel or Escape leaves. */
   CancelledPick: {},
+  /** Compare with…: the next row pressed is the second revision; Cancel or Escape leaves. */
+  AskedCompare: { changeId: Schema.String },
+  CancelledCompare: {},
+  Compared: { from: Schema.String, to: Schema.String, result: Comparison },
+  CompareFailed: { from: Schema.String, to: Schema.String, problem: Problem },
+  /** Reads the open comparison the other way round. */
+  SwappedCompare: {},
+  ClosedCompare: {},
   /** The inline confirm card under a row (owner round 11): the verb runs the pending rewrite, Cancel or Escape drops it. */
   ConfirmedRewrite: {},
   CancelledRewrite: {},
@@ -287,6 +332,9 @@ const Patch = Schema.Struct({
   problem: Schema.NullOr(Problem),
 })
 type Patch = typeof Patch.Type
+
+/** What a comparison's patches are kept under, where a revision's are under its change id. */
+const pairKey = ({ from, to }: { readonly from: string; readonly to: string }) => `${from}..${to}`
 
 /** How many more revisions each scroll to the end reads, and the most one view lists (`vcs.log`'s own cap). */
 const pageSize = 200
@@ -392,14 +440,22 @@ export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/Rea
       const params = yield* IslandParams
       const focused = yield* FocusedThread
       const scope = yield* ScopedProject
-      const instance = yield* instanceId
+      const instance = Option.getOrElse(yield* Effect.serviceOption(IslandInstance), () => IslandInstance.of({ id: '' }))
 
-      const opened = vcsUrl.read.pipe(Effect.provideService(IslandInstance, IslandInstance.of({ id: instance })))
+      // What an opener asks for is newer than what the panel showed before: it takes the address bar over.
+      const asked = params['revision'] ?? ''
+      const opened = (asked === '' ? Effect.void : vcsUrl.write({ revision: asked, from: '', to: '' })).pipe(
+        Effect.andThen(vcsUrl.open),
+        Effect.provideService(IslandInstance, instance),
+      )
       const project = params['project'] ?? ''
       return () =>
         Effect.map(opened, url =>
           VcsHistoryMessage.Opened({
-            revision: revisionFromUrl(url.revision) || params['revision'] || '',
+            revision: asked === '' ? revisionFromUrl(url.revision) : asked,
+            from: asked === '' ? url.from : '',
+            to: asked === '' ? url.to : '',
+            ...(asked === '' ? {} : { asked: true }),
             thread: params['threadId'] ?? '',
             pick: project === '' ? url.root : project,
             query: url.q,
@@ -488,6 +544,48 @@ export class ReadPatch extends Command.Service<ReadPatch>()('vcs-history/ReadPat
           Effect.map(diff => VcsHistoryMessage.Patched({ changeId, path, patch: diff.patch, truncated: diff.truncated })),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.PatchFailed({ changeId, path, problem: problemOf(error) }))),
         )
+    }),
+  )
+}
+
+/** The files between two revisions, as `vcs.compare` lists them; a newer comparison drops the one still reading. */
+export class RunCompare extends Command.Service<RunCompare>()('vcs-history/RunCompare', {
+  args: { root: Schema.String, from: Schema.String, to: Schema.String },
+  success: VcsHistoryMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ root, from, to }: { readonly root: string; readonly from: string; readonly to: string }) =>
+        client.invoke(vcsCompare, { root, from, to }).pipe(
+          Effect.map(answer =>
+            VcsHistoryMessage.Compared({ from, to, result: { from: answer.from, to: answer.to, files: answer.files, fileCount: answer.fileCount } }),
+          ),
+          Effect.catch(error => Effect.succeed(VcsHistoryMessage.CompareFailed({ from, to, problem: problemOf(error) }))),
+        )
+    }),
+  )
+}
+
+/** The patch between two revisions, or one file's (`path`; `previousPath` when it was renamed), read when a person opens it. */
+export class ReadComparedPatch extends Command.Service<ReadComparedPatch>()('vcs-history/ReadComparedPatch', {
+  args: { root: Schema.String, from: Schema.String, to: Schema.String, path: Schema.String, previousPath: Schema.NullOr(Schema.String) },
+  success: VcsHistoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return (args: { readonly root: string; readonly from: string; readonly to: string; readonly path: string; readonly previousPath: string | null }) => {
+        const changeId = pairKey(args)
+        const file = args.path === '' ? {} : { path: args.path, ...(args.previousPath === null ? {} : { previousPath: args.previousPath }) }
+        return client.invoke(vcsDiff, { root: args.root, from: args.from, revision: args.to, ...file }).pipe(
+          Effect.map(diff => VcsHistoryMessage.Patched({ changeId, path: args.path, patch: diff.patch, truncated: diff.truncated })),
+          Effect.catch(error => Effect.succeed(VcsHistoryMessage.PatchFailed({ changeId, path: args.path, problem: problemOf(error) }))),
+        )
+      }
     }),
   )
 }
@@ -942,6 +1040,7 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     // A marked revision is one of several the bar acts on; the bar itself states how many, so the tint is never the only cue.
     '&[data-marked="true"]': { backgroundColor: 'accent-subtle' },
+    '&[data-vcs-comparing="true"]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-1px' },
     '&[aria-current="true"]': { backgroundColor: 'bg-active' },
     '[data-drop-over="true"] > &': {
       backgroundColor: 'accent-subtle',
@@ -1039,6 +1138,9 @@ const styles = {
   }),
   fileName: css.class({ fontWeight: 'medium', overflowWrap: 'anywhere' }),
   fileFolder: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  /** A renamed file's row: the path it left takes a line of its own, a narrow pane has no room for three beside each other. */
+  renamed: css.class({ flexWrap: 'wrap' }),
+  renamedFrom: css.class({ flexBasis: '100%', textAlign: 'left', color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   folder: css.class({ paddingInline: 0.5, paddingTop: 0.5, color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs' }),
   counts: css.class({ marginLeft: 'auto', flex: 'none', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   added: css.class({ color: 'success-ink' }),
@@ -1065,6 +1167,24 @@ const styles = {
     resize: 'vertical',
     phone: { fontSize: 'base' },
   }),
+  /** The comparison, in the list's place: its two revisions, then the files between them. */
+  compare: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    flex: '1 1 auto',
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderTop: '1px solid var(--notre-color-border)',
+  }),
+  compareSides: css.class({ display: 'grid', gridTemplateColumns: 'auto auto minmax(0, 1fr)', alignItems: 'baseline', columnGap: 1, rowGap: 0.5, margin: 0 }),
+  /** A whole commit id is one word, longer than a narrow panel. */
+  compareProblem: css.class({ overflowWrap: 'anywhere' }),
+  compareWord: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  compareId: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  compareTitle: css.class({ minWidth: 0, fontSize: 'sm', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   pick: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1181,6 +1301,10 @@ const VcsHistoryModel = Schema.Struct({
   draft: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['describe', 'bookmark', 'tag']), changeId: Schema.String, text: Schema.String })),
   /** Rebase branch onto…: the revision whose branch moves, until a destination row is pressed. */
   picking: Schema.NullOr(Schema.String),
+  /** Compare with…: the first revision, until a second row is pressed. */
+  comparing: Schema.NullOr(Schema.String),
+  /** The two revisions compared, drawn in the list's place, and what `vcs.compare` answered once it did. */
+  compare: Schema.NullOr(Schema.Struct({ from: Schema.String, to: Schema.String, result: Schema.NullOr(Comparison), problem: Schema.NullOr(Problem) })),
   rewriting: Schema.Boolean,
   /** A rewrite that moves history, shown as a card under its row until the person confirms or cancels it. */
   pending: Schema.NullOr(Rewrite),
@@ -1202,6 +1326,8 @@ const VcsHistoryDef = Html.component({ name: 'VcsHistory', model: VcsHistoryMode
 const rowRef = (commitId: string) => Html.ref(`VcsRow-${commitId}`, 'button')
 const searchRef = Html.ref('VcsSearch', 'input')
 const searchButtonRef = Html.ref('VcsSearchButton', 'button')
+/** The comparison's way back: focused when it opens, so the keyboard is in it. */
+const compareBackRef = Html.ref('VcsCompareBack', 'button')
 const visibleRevisions = (model: VcsHistoryModel) => (model.log?.revisions ?? []).filter(revision => matches(revision, model.query))
 /** The confirm card's verb: focused when the card opens, so Enter confirms and Escape cancels. */
 const confirmRef = Html.ref('VcsConfirmRewrite', 'button')
@@ -1273,6 +1399,9 @@ const pendingCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId:
 /** The revisions around one: what the panel reads when the revision it was opened on is not in the current view. */
 const aroundRevset = (vcs: VcsKind, revision: string) => (vcs === 'jj' ? `ancestors(${revision}, 8) | descendants(${revision}, 8)` : revision)
 
+/** Whether a read failed because the repository holds no such revision, in jj's and git's own words; a lock or a timeout is not that. */
+const revisionMissing = (problem: Problem) => /doesn't exist|unknown revision|bad (?:object|revision)/iu.test(problem.message)
+
 const focusedOn = (revision: VcsRevision, focus: string) => revision.changeId.startsWith(focus) || revision.commitId.startsWith(focus)
 
 /** A file's place in the tree view: its folder, and the name the row shows. */
@@ -1290,7 +1419,10 @@ const openPatch = VcsHistoryDef.fragment((h, _model: VcsHistoryModel, patch: Pat
   return patchView(h, { patch: patch.patch, truncated: patch.truncated, label })
 })
 
-const fileRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, file: VcsFileChange) => {
+/** A changed file as a row draws it: a comparison names the path a rename left, a revision's own list has it in `path`. */
+type FileRow = VcsFileChange & { readonly previousPath?: string | null }
+
+const fileRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, file: FileRow) => {
   const where = splitPath(file.path)
   const open = patchOf(model, changeId, file.path)
   return h.li
@@ -1303,7 +1435,7 @@ const fileRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: str
         .attr('aria-expanded', String(open !== undefined))
         .attr('data-tip', file.path)
         .attr('data-tip-side', 'bottom')
-        .class(styles.file)
+        .class(typeof file.previousPath === 'string' ? classes(styles.file, styles.renamed) : styles.file)
         .on('click', () => VcsHistoryMessage.ToggledPatch({ path: file.path }))
         .children(
           h.span.attr('data-status', file.status).class(styles.fileStatus).children(statusLetter[file.status]),
@@ -1314,13 +1446,14 @@ const fileRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: str
               .attr('data-vcs-counts', `+${file.additions} -${file.deletions ?? 0}`)
               .class(styles.counts)
               .children(h.span.class(styles.added).children(`+${file.additions}`), ' ', h.span.class(styles.removed).children(`-${file.deletions ?? 0}`)),
+          typeof file.previousPath === 'string' && h.span.attr('data-vcs-renamed-from', '').class(styles.renamedFrom).children(`from ${file.previousPath}`),
         ),
       open !== undefined && openPatch(h, model, open, `Patch of ${file.path}`),
     )
 })
 
 /** The tree view: each folder once, then its files, in the order the revision lists them. */
-const treeRows = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, files: ReadonlyArray<VcsFileChange>) => {
+const treeRows = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, files: ReadonlyArray<FileRow>) => {
   const folders = [...new Set(files.map(file => splitPath(file.path).folder))].toSorted()
   return folders.flatMap(folder => [
     h.li
@@ -1332,14 +1465,128 @@ const treeRows = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: st
   ])
 })
 
+/** The changed files: how many, flat or as a tree, their totals, then one row each. `count` is more than `files` when the list was cut. */
+const filesView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, files: ReadonlyArray<FileRow>, count: number) => {
+  const totals =
+    count === files.length && files.every(file => file.additions !== null)
+      ? { additions: files.reduce((sum, file) => sum + (file.additions ?? 0), 0), deletions: files.reduce((sum, file) => sum + (file.deletions ?? 0), 0) }
+      : null
+  return [
+    h.div.class(styles.filesHead).children(
+      h.span.class(styles.filesTitle).children('Changed files'),
+      h.span.attr('data-vcs-file-count', String(count)).class(styles.fileFolder).children(String(count)),
+      h.span
+        .attr('role', 'group')
+        .attr('aria-label', 'File list')
+        .class(styles.segmented)
+        .children(
+          Button(h, { props: { type: 'button' }, onPress: model.tree ? VcsHistoryMessage.ToggledTree() : undefined })
+            .attr('data-vcs-files-view', 'flat')
+            .attr('aria-pressed', String(!model.tree))
+            .class(buttonClasses.ghostSm)
+            .children('Flat'),
+          Button(h, { props: { type: 'button' }, onPress: model.tree ? undefined : VcsHistoryMessage.ToggledTree() })
+            .attr('data-vcs-files-view', 'tree')
+            .attr('aria-pressed', String(model.tree))
+            .class(buttonClasses.ghostSm)
+            .children('Tree'),
+        ),
+      totals !== null &&
+        h.span
+          .class(styles.counts)
+          .children(h.span.class(styles.added).children(`+${totals.additions}`), ' ', h.span.class(styles.removed).children(`-${totals.deletions}`)),
+    ),
+    files.length === 0
+      ? h.p.attr('data-vcs-files', '0').class(settingsNote).children('No files changed')
+      : h.ul
+          .attr('data-vcs-files', String(files.length))
+          .class(styles.files)
+          .children(...(model.tree ? treeRows(h, model, changeId, files) : files.map(file => fileRow(h, model, changeId, file)))),
+    count > files.length && h.p.attr('data-vcs-files-cut', '').class(settingsNote).children(`Only the first ${files.length} of ${count} files are listed.`),
+  ]
+})
+
+/** The whole patch, read when its fold or All changes opens it. */
+const patchFold = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, label: string) => {
+  const whole = patchOf(model, changeId, '')
+  return h.details
+    .attr('data-vcs-patch-fold', '')
+    .attr('open', whole === undefined ? undefined : '')
+    .class(styles.fold)
+    .children(
+      h.summary
+        .class(styles.foldSummary)
+        .on('click', () => VcsHistoryMessage.ToggledPatch({ path: '' }), { preventDefault: true })
+        .children('Patch'),
+      whole !== undefined && openPatch(h, model, whole, label),
+    )
+})
+
+const fullDiffButton = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string) =>
+  Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledPatch({ path: '' }) })
+    .attr('data-vcs-action', 'full-diff')
+    .attr('aria-pressed', String(patchOf(model, changeId, '') !== undefined))
+    .class(buttonClasses.secondarySm)
+    .children('All changes'),
+)
+
+/** Two revisions compared, in the list's place: which two, the files between them and their patches, and the way back. */
+const compareView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, compare: NonNullable<VcsHistoryModel['compare']>) => {
+  const key = pairKey(compare)
+  const { problem, result } = compare
+  const side = (word: 'From' | 'To', id: string, answered: string | undefined) => {
+    const listed = model.log?.revisions.find(revision => revision.changeId === id)
+    const title = (answered ?? listed?.description ?? '').split('\n')[0] ?? ''
+    return [
+      h.span.class(styles.compareWord).children(word),
+      h.code.class(classes(styles.compareId, idText)).children(listed?.shortId ?? id.slice(0, 8)),
+      h.span
+        .attr(`data-vcs-compare-${word === 'From' ? 'from' : 'to'}`, id)
+        .class(styles.compareTitle)
+        .children(title !== '' ? title : answered === undefined && listed === undefined ? '…' : 'No description'),
+    ]
+  }
+  return h.section
+    .key('vcs-compare')
+    .attr('aria-label', 'Comparison of two revisions')
+    .attr('data-vcs-compare', key)
+    .attr('aria-busy', String(result === null && problem === null))
+    .class(styles.compare)
+    .on('keydown', ({ key: pressed }) => (pressed === 'Escape' ? VcsHistoryMessage.ClosedCompare() : undefined))
+    .children(
+      h.div.class(styles.detailActions).children(
+        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClosedCompare() })
+          .ref(compareBackRef)
+          .attr('data-vcs-action', 'close-compare')
+          .class(buttonClasses.secondarySm)
+          .children('Back to history'),
+        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.SwappedCompare() })
+          .attr('data-vcs-action', 'swap-compare')
+          .attr('data-tip', 'Compare the other way round')
+          .attr('data-tip-side', 'bottom')
+          .class(buttonClasses.secondarySm)
+          .children('Swap'),
+        result !== null && result.files.length > 0 && fullDiffButton(h, model, key),
+      ),
+      h.div.class(styles.compareSides).children(...side('From', compare.from, result?.from.description), ...side('To', compare.to, result?.to.description)),
+      ...(problem !== null
+        ? [
+            h.p.attr('role', 'alert').attr('data-vcs-problem', '').class(classes(inlineError, styles.compareProblem)).children(problem.message),
+            // The page's words for an error end with its hint already; what git or jj printed does not.
+            !problem.message.includes(problem.hint) && h.p.attr('data-vcs-hint', '').class(settingsNote).children(problem.hint),
+          ]
+        : result === null
+          ? [h.p.class(settingsNote).children('Comparing the two revisions…')]
+          : [
+              ...filesView(h, model, key, result.files, result.fileCount),
+              result.files.length > 0 && patchFold(h, model, key, 'Patch between the two revisions'),
+            ]),
+    )
+})
+
 const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision) => {
   const detail = model.detail?.changeId === revision.changeId ? model.detail : null
   const problem = model.detailProblem
-  const whole = patchOf(model, revision.changeId, '')
-  const files = detail?.files ?? []
-  const totals = files.every(file => file.additions !== null)
-    ? { additions: files.reduce((sum, file) => sum + (file.additions ?? 0), 0), deletions: files.reduce((sum, file) => sum + (file.deletions ?? 0), 0) }
-    : null
   return h.div
     .attr('data-vcs-detail', revision.changeId)
     .attr('aria-busy', String(detail === null && problem === null))
@@ -1360,11 +1607,11 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
                 h.span.class(idText).children(revision.commitId.slice(0, 12)),
               ),
             h.div.class(styles.detailActions).children(
-              Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledPatch({ path: '' }) })
-                .attr('data-vcs-action', 'full-diff')
-                .attr('aria-pressed', String(whole !== undefined))
+              fullDiffButton(h, model, revision.changeId),
+              Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.AskedCompare({ changeId: revision.changeId }) })
+                .attr('data-vcs-action', 'compare')
                 .class(buttonClasses.secondarySm)
-                .children('All changes'),
+                .children('Compare with…'),
               // The plugins' revision entries as buttons too: a phone has no right click.
               ...(model.log === null ? [] : revisionEntries(model.log, revision)).map(entry =>
                 Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.PickedRevisionEntry(pageMenuItems.runArgs(entry)) })
@@ -1374,47 +1621,8 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
                   .children(entry.label),
               ),
             ),
-            h.div.class(styles.filesHead).children(
-              h.span.class(styles.filesTitle).children('Changed files'),
-              h.span.attr('data-vcs-file-count', String(files.length)).class(styles.fileFolder).children(String(files.length)),
-              h.span
-                .attr('role', 'group')
-                .attr('aria-label', 'File list')
-                .class(styles.segmented)
-                .children(
-                  Button(h, { props: { type: 'button' }, onPress: model.tree ? VcsHistoryMessage.ToggledTree() : undefined })
-                    .attr('data-vcs-files-view', 'flat')
-                    .attr('aria-pressed', String(!model.tree))
-                    .class(buttonClasses.ghostSm)
-                    .children('Flat'),
-                  Button(h, { props: { type: 'button' }, onPress: model.tree ? undefined : VcsHistoryMessage.ToggledTree() })
-                    .attr('data-vcs-files-view', 'tree')
-                    .attr('aria-pressed', String(model.tree))
-                    .class(buttonClasses.ghostSm)
-                    .children('Tree'),
-                ),
-              totals !== null &&
-                h.span
-                  .class(styles.counts)
-                  .children(h.span.class(styles.added).children(`+${totals.additions}`), ' ', h.span.class(styles.removed).children(`-${totals.deletions}`)),
-            ),
-            files.length === 0
-              ? h.p.attr('data-vcs-files', '0').class(settingsNote).children('No files changed')
-              : h.ul
-                  .attr('data-vcs-files', String(files.length))
-                  .class(styles.files)
-                  .children(...(model.tree ? treeRows(h, model, revision.changeId, files) : files.map(file => fileRow(h, model, revision.changeId, file)))),
-            h.details
-              .attr('data-vcs-patch-fold', '')
-              .attr('open', whole === undefined ? undefined : '')
-              .class(styles.fold)
-              .children(
-                h.summary
-                  .class(styles.foldSummary)
-                  .on('click', () => VcsHistoryMessage.ToggledPatch({ path: '' }), { preventDefault: true })
-                  .children('Patch'),
-                whole !== undefined && openPatch(h, model, whole, `Patch of ${revision.shortId}`),
-              ),
+            ...filesView(h, model, revision.changeId, detail.files, detail.files.length),
+            patchFold(h, model, revision.changeId, `Patch of ${revision.shortId}`),
           ],
     )
 })
@@ -1679,6 +1887,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .attr('data-working-copy', String(revision.workingCopy))
         .attr('data-tip', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
         .attr('data-vcs-picking', model.picking === null ? undefined : String(model.picking === revision.changeId))
+        .attr('data-vcs-comparing', model.comparing === null ? undefined : String(model.comparing === revision.changeId))
         .class(styles.row)
         .on('focus', () => VcsHistoryMessage.FocusedRow({ commitId: revision.commitId }))
         .on(
@@ -1690,8 +1899,12 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
                 ? VcsHistoryMessage.ExtendedMark({ commitId: revision.commitId, direction })
                 : VcsHistoryMessage.MoveRowFocus({ commitId: revision.commitId, direction })
             }
-            if (key === ' ') return VcsHistoryMessage.ToggledMark({ changeId: revision.changeId, range: false })
-            if (key === 'Escape') return VcsHistoryMessage.ClearedMarks()
+            const comparing = model.comparing !== null
+            if (key === ' ')
+              return comparing
+                ? VcsHistoryMessage.ClickedRow({ changeId: revision.changeId })
+                : VcsHistoryMessage.ToggledMark({ changeId: revision.changeId, range: false })
+            if (key === 'Escape') return comparing ? VcsHistoryMessage.CancelledCompare() : VcsHistoryMessage.ClearedMarks()
             return undefined
           },
           { preventDefault: true },
@@ -1807,23 +2020,16 @@ interface MenuEntry {
 /**
  * DSH's row menu. On jj, a write an immutable revision cannot take stays listed, dimmed. On git, only what git can do
  * is listed (VS Code's Git Graph and GitHub Desktop offer branch, tag and revert on a commit): jj's rewrites are left
- * out, not dimmed, and the uncommitted row offers its diff only.
+ * out, not dimmed, and the uncommitted row offers its diff and the comparison only.
  */
 const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<ReadonlyArray<MenuEntry>> => {
   const entry = (value: string, label: string, disabled = false): MenuEntry => ({ value, label, disabled })
+  const reads = [entry('full-diff', 'Show all changes'), entry('compare', 'Compare with…'), entry('focus', 'Focus history leading here')]
   // The project stands in for a removed workspace's reads alone: it is never rewritten from here.
-  if (standsInForReads(log))
-    return [
-      [entry('full-diff', 'Show all changes'), entry('focus', 'Focus history leading here')],
-      [entry('copy', log.vcs === 'git' ? 'Copy commit ID' : 'Copy revision ID')],
-    ]
+  if (standsInForReads(log)) return [reads, [entry('copy', log.vcs === 'git' ? 'Copy commit ID' : 'Copy revision ID')]]
   if (log.vcs === 'git') {
-    if (revision.changeId === uncommittedId) return [[entry('full-diff', 'Show all changes')]]
-    return [
-      [entry('full-diff', 'Show all changes'), entry('focus', 'Focus history leading here')],
-      [entry('bookmark', 'Set branch…'), entry('tag', 'Set tag…'), entry('revert', 'Revert onto HEAD')],
-      [entry('copy', 'Copy commit ID')],
-    ]
+    if (revision.changeId === uncommittedId) return [[entry('full-diff', 'Show all changes'), entry('compare', 'Compare with…')]]
+    return [reads, [entry('bookmark', 'Set branch…'), entry('tag', 'Set tag…'), entry('revert', 'Revert onto HEAD')], [entry('copy', 'Copy commit ID')]]
   }
   const mutable = !revision.immutable
   // The two verbs that rewrite this revision answer the same guard the hover bar does, and say its words: a revision on
@@ -1831,7 +2037,7 @@ const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<Readonly
   const refusal = rewriteRefusal(revision)
   const rewritten = (label: string) => (refusal === '' ? label : `${label} (${refusal})`)
   return [
-    [entry('full-diff', 'Show all changes'), entry('focus', 'Focus history leading here')],
+    reads,
     [
       entry('describe', rewritten('Describe…'), refusal !== ''),
       entry('edit', mutable ? 'Edit this change' : rewritten('Edit this change'), !mutable),
@@ -2337,6 +2543,21 @@ const moved = {
 const clearRevision = (step: Step) =>
   step.model.selected === null && step.model.focus === '' ? step : step.evolve({ focus: '' }).run(vcsUrl.save({ revision: '' }))
 
+/** Nothing selected and nothing compared, in the address bar's words. */
+const nothingShown = { revision: '', from: '', to: '' }
+
+/**
+ * The panel follows to another repository: what it showed of the previous one goes, from the address bar too. Before the
+ * first log it has shown nothing, so the revisions a link named wait for the repository it is about to read.
+ */
+const movedOn = (step: Step): Step => {
+  const { compare, comparing, focus, log, selected } = step.model
+  if (log === null) return step.evolve(moved)
+  const shown = selected !== null || compare !== null || focus !== ''
+  const next = step.evolve({ ...moved, focus: '', compare: null, comparing: null })
+  return shown || comparing !== null ? next.run(vcsUrl.save(nothingShown)) : next
+}
+
 /**
  * What a drop on a row means (DSH's drag and drop): a local bookmark or a tag moves there, a revision moves there with
  * its whole branch (`jj rebase -b`, as Rebase branch onto… does). A drop that changes nothing (onto itself, a bookmark already there) does nothing.
@@ -2371,6 +2592,23 @@ const ask = (step: Step, root: string, change: Rewrite): Step => {
   return step.evolve({ pending: change, notice: '', problem: null }).run(HtmlCommand.focus(confirmRef, () => VcsHistoryMessage.Focused()))
 }
 
+/** Reads the files between two revisions and draws them in the list's place. */
+const comparison = (step: Step, pair: { readonly from: string; readonly to: string }): Step => {
+  const next = step.evolve({ compare: { from: pair.from, to: pair.to, result: null, problem: null }, comparing: null, notice: '', patches: [] })
+  const root = step.model.log?.root
+  // Before the first log the repository is not known yet: `Loaded` reads the pair.
+  return root === undefined ? next : next.run(RunCompare.make({ root, from: pair.from, to: pair.to }))
+}
+
+/** Compare with…: the row keeps the focus, so the arrows and Enter pick the second revision. */
+const startCompare = (step: Step, changeId: string): Step => {
+  const revision = step.model.log?.revisions.find(each => each.changeId === changeId)
+  if (revision === undefined) return step
+  return step
+    .evolve({ comparing: changeId, picking: null, selecting: false, notice: '' })
+    .run(HtmlCommand.focus(rowRef(revision.commitId), () => VcsHistoryMessage.Focused()))
+}
+
 /** What a pick in the row menu does: a read, a form under the row, a pick of the destination, or a write. */
 const rowAction = (step: Step, root: string, revision: VcsRevision, action: string): Step => {
   const changeId = revision.changeId
@@ -2379,6 +2617,8 @@ const rowAction = (step: Step, root: string, revision: VcsRevision, action: stri
       return step
         .evolve({ selected: changeId, detail: null, detailProblem: null, patches: [{ changeId, path: '', patch: null, truncated: false, problem: null }] })
         .run(vcsUrl.save({ revision: changeId }), ShowRevision.make({ root, changeId }), ReadPatch.make({ root, changeId, path: '' }))
+    case 'compare':
+      return startCompare(step, changeId)
     case 'focus': {
       // jj's ancestors revset; git lists a commit's ancestors when named alone.
       const revset = step.model.log?.vcs === 'git' ? changeId : `::${changeId}`
@@ -2393,7 +2633,7 @@ const rowAction = (step: Step, root: string, revision: VcsRevision, action: stri
     case 'tag':
       return step.evolve({ draft: { kind: 'tag', changeId, text: '' } })
     case 'rebase':
-      return step.evolve({ picking: changeId, notice: '' })
+      return step.evolve({ picking: changeId, comparing: null, notice: '' })
     case 'copy':
       return step.run(CopyId.make({ id: changeId }))
     case 'abandon':
@@ -2428,6 +2668,8 @@ const focusOn = (step: Step, focus: string): Step => {
       HtmlCommand.scrollIntoView(rowRef(found.commitId), () => VcsHistoryMessage.Scrolled(), { block: 'center' }),
     )
   }
+  // git lists its uncommitted row only while there are changes; no revset names it.
+  if (log.vcs === 'git' && focus === uncommittedId) return step.evolve({ focus: '', notice: 'There are no uncommitted changes now' })
   const around = aroundRevset(log.vcs, focus)
   if (model.revset === around) return step.evolve({ focus: '', notice: `Revision ${focus} is not in this repository` })
   return reading(step.evolve({ revset: around, filtering: true }))
@@ -2478,6 +2720,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       rowMenu: null,
       draft: null,
       picking: null,
+      comparing: null,
+      compare: null,
       rewriting: false,
       pending: null,
       dropOver: null,
@@ -2489,6 +2733,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
+      // A first pick that left the list (filtered out, landed) has no place in it to tell which of the two is older.
+      const comparing = log.revisions.some(revision => revision.changeId === $.model.comparing) ? $.model.comparing : null
       const rootChanged = $.model.log?.root !== log.root
       // The tab keeps the kind's own title (VCS graph): the header's badge names the tool. A layout saved while this panel
       // named its tab "Jujutsu" (before owner round 12) still holds that title: the first read hands the kind's back.
@@ -2499,20 +2745,32 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         loading: false,
         problem: null,
         selected,
+        comparing,
         detail: selected === null ? null : $.model.detail,
       })
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
-      const after =
-        $.model.focus !== '' ? focusOn(next, $.model.focus) : selected === null && $.model.selected !== null ? next.run(vcsUrl.save({ revision: '' })) : next
-      return after.run(LoadLastFetch.make({ root: log.root }), LoadLogPullRequests.make({ root: log.root }))
+      // A revision that left the view (abandoned, or landed and hidden) is no longer what a link should open.
+      const lost = $.model.selected !== null && selected === null && $.model.focus === ''
+      const settled = lost ? next.run(vcsUrl.save({ revision: '' })) : next
+      const after = $.model.focus === '' ? settled : focusOn(settled, $.model.focus)
+      const compare = $.model.compare
+      // The pair is read again with the log: a refresh, a fetch or a rewrite may have moved either revision.
+      const paired =
+        compare === null
+          ? after
+          : after
+              .evolve({ patches: after.model.patches.filter(patch => patch.changeId !== pairKey(compare)) })
+              .run(RunCompare.make({ root: log.root, from: compare.from, to: compare.to }))
+      return paired.run(LoadLastFetch.make({ root: log.root }), LoadLogPullRequests.make({ root: log.root }))
     },
     LastFetchLoaded: ($, { root, at }) => (root === $.model.log?.root ? $.evolve({ fetchedAt: at, fetchedKnown: true }) : $.evolve({})),
     LastFetchFailed: $ => $.evolve({}),
     PullRequestsLoaded: ($, { root, rows }) => (root === $.model.log?.root ? $.evolve({ pulls: [...rows] }) : $.evolve({})),
     PullRequestsFailed: $ => $.evolve({}),
-    Opened: ($, { revision, thread, pick, query, landed, avatars, focused, scoped, pinned, view }) =>
-      reading(
+    Opened: ($, { revision, from, to, asked, thread, pick, query, landed, avatars, focused, scoped, pinned, view }) => {
+      const next = reading(
         $.evolve({
+          compare: from === '' || to === '' ? null : { from, to, result: null, problem: null },
           opened: true,
           scoped: scoped ?? null,
           pinned: pinned === true,
@@ -2526,23 +2784,31 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
           showLanded: landed === 'show',
           showAvatars: avatars !== 'hide',
         }),
-      ),
+      )
+      return asked === true ? next.emit(IslandEvents.PanelMoved({ params: { revision: '' } })) : next
+    },
     FollowedThread: ($, { threadId }) => {
       if (threadId === $.model.followed) return $.evolve({})
       const next = $.evolve({ followed: threadId })
       // A scoped project, a pick or the panel's own thread holds it: only a panel that follows reads the newly focused thread.
       if (!$.model.opened || !followsFocus($.model)) return next
-      return reading(clearRevision(next).evolve(moved))
+      return reading(movedOn(next))
     },
     ScopedProject: ($, { project }) => {
       if ($.model.pinned) return $.evolve({})
       const scoped = project ?? null
       if (scoped === $.model.scoped) return $.evolve({})
       const next = $.evolve({ scoped })
-      return $.model.opened ? reading(clearRevision(next).evolve(moved)) : next
+      return $.model.opened ? reading(movedOn(next)) : next
     },
     LayoutProjects: ($, { projects }) => $.evolve({ layoutProjects: projects ?? null }),
-    LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
+    LoadFailed: ($, { problem }) => {
+      const { focus, log, revset } = $.model
+      // jj and git refuse a revset naming a revision they no longer hold: the panel says so over the view it had.
+      if (log !== null && focus !== '' && revset === aroundRevset(log.vcs, focus) && revisionMissing(problem))
+        return reading($.evolve({ focus: '', revset: '', filtering: false, notice: `Revision ${focus} no longer exists in this repository` }))
+      return $.evolve({ loading: false, problem })
+    },
     RootsLoaded: ($, { roots, serverProject }) => {
       const next = $.evolve({ roots, serverProject })
       // The server's project is the last fallback: it changes what the panel reads only when nothing else named one.
@@ -2553,18 +2819,27 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const picked = root === followValue ? null : root
       if (picked === $.model.root) return $.evolve({})
       // A history entry, so Back returns to the last pick.
-      return reading($.evolve({ ...moved, root: picked, focus: '' }).run(vcsUrl.save({ root: picked ?? '', revision: '' }, 'push')))
+      return reading(
+        $.evolve({ ...moved, root: picked, focus: '', compare: null, comparing: null }).run(vcsUrl.save({ root: picked ?? '', ...nothingShown }, 'push')),
+      )
     },
-    PickedByUrl: ($, { root, q, landed, avatars, revision }) => {
+    PickedByUrl: ($, { root, q, landed, avatars, revision, from, to }) => {
       const picked = root === '' ? null : root
       const showLanded = landed === 'show'
       const landedChanged = showLanded !== $.model.showLanded
       const searched = $.evolve({ query: q, searching: q !== '' || $.model.searching, showLanded, showAvatars: avatars !== 'hide' })
       if (!$.model.opened) return searched
       const focus = revisionFromUrl(revision)
-      if (!$.model.pinned && picked !== $.model.root) return reading(searched.evolve({ ...moved, root: picked, focus }))
-      if (focus === ($.model.selected ?? $.model.focus)) return landedChanged ? reading(searched) : searched
-      const next = searched.evolve({ focus, selected: null, detail: null, detailProblem: null, patches: [] })
+      const pair = from === '' || to === '' ? null : { from, to }
+      if (!$.model.pinned && picked !== $.model.root)
+        return reading(
+          searched.evolve({ ...moved, root: picked, focus, comparing: null, compare: pair === null ? null : { ...pair, result: null, problem: null } }),
+        )
+      const compare = $.model.compare
+      const samePair = pair === null ? compare === null : compare !== null && pairKey(pair) === pairKey(compare)
+      const compared = samePair ? searched : pair === null ? searched.evolve({ compare: null, patches: [] }) : comparison(searched, pair)
+      if (focus === ($.model.selected ?? $.model.focus)) return landedChanged ? reading(compared) : compared
+      const next = compared.evolve({ focus, selected: null, detail: null, detailProblem: null, ...(pair === null ? { patches: [] } : {}) })
       if (landedChanged) return reading(next)
       return focus === '' || $.model.loading ? next : focusOn(next, focus)
     },
@@ -2575,6 +2850,14 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         return picking === changeId
           ? $.evolve({ picking: null, notice: 'A branch cannot be rebased onto itself: pick another revision.' })
           : ask($.evolve({ picking: null }), root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' })
+      const comparing = $.model.comparing
+      if (comparing === changeId) return $.evolve({ notice: 'Pick another revision: this one is already the first.' })
+      if (comparing !== null && $.model.log !== null) {
+        // The list draws newest first: the lower of the two is the older one, compared from.
+        const ids = $.model.log.revisions.map(revision => revision.changeId)
+        const pair = ids.indexOf(comparing) > ids.indexOf(changeId) ? { from: comparing, to: changeId } : { from: changeId, to: comparing }
+        return comparison($.run(vcsUrl.save(pair, 'push')), pair).run(HtmlCommand.focus(compareBackRef, () => VcsHistoryMessage.Focused()))
+      }
       // A plain click is one revision: it opens that one and lets go of a selection.
       if ($.model.selected === changeId || root === undefined)
         return $.evolve({
@@ -2634,7 +2917,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       )
     },
     ClearedMarks: $ => $.evolve({ marked: [], markAnchor: null, selecting: false, abandoning: false, describing: null }),
-    StartedSelecting: $ => (standsInForReads($.model.log) ? $.evolve({ actionsOpen: false }) : $.evolve({ selecting: true, actionsOpen: false })),
+    StartedSelecting: $ =>
+      standsInForReads($.model.log) ? $.evolve({ actionsOpen: false }) : $.evolve({ selecting: true, comparing: null, actionsOpen: false }),
     // A row's hover verb runs the same pick the menu runs, so its confirmation and its guard are the same ones.
     PickedQuickAction: ($, { changeId, action }) => {
       if (standsInForReads($.model.log)) return $.evolve({})
@@ -2745,12 +3029,21 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     TypedRevset: ($, { revset }) => $.evolve({ revset }),
     ToggledPatch: ($, { path }) => {
       const root = $.model.log?.root
-      const changeId = $.model.selected
+      const compare = $.model.compare
+      const changeId = compare === null ? $.model.selected : pairKey(compare)
       if (root === undefined || changeId === null) return $.evolve({})
       const open = $.model.patches.some(patch => patch.changeId === changeId && patch.path === path)
       if (open) return $.evolve({ patches: $.model.patches.filter(patch => !(patch.changeId === changeId && patch.path === path)) })
       return $.evolve({ patches: [...$.model.patches, { changeId, path, patch: null, truncated: false, problem: null }] }).run(
-        ReadPatch.make({ root, changeId, path }),
+        compare === null
+          ? ReadPatch.make({ root, changeId, path })
+          : ReadComparedPatch.make({
+              root,
+              from: compare.from,
+              to: compare.to,
+              path,
+              previousPath: compare.result?.files.find(file => file.path === path)?.previousPath ?? null,
+            }),
       )
     },
     Patched: ($, { changeId, path, patch, truncated }) =>
@@ -2767,7 +3060,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const revision = log?.revisions.find(each => each.changeId === changeId)
       if (log === null || revision === undefined) return closed
       // A removed workspace leaves the project to reads: a write never starts on what stands in for it.
-      if (standsInForReads(log) && !['full-diff', 'focus', 'copy'].includes(action)) return closed
+      if (standsInForReads(log) && !['full-diff', 'compare', 'focus', 'copy'].includes(action)) return closed
       const added = revisionEntries(log, revision).find(entry => entry.value === action)
       if (added !== undefined) return closed.emit(IslandEvents.RunCommand(pageMenuItems.runArgs(added)))
       return rowAction(closed, log.root, revision, action)
@@ -2788,6 +3081,30 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     },
     CancelledPick: $ => $.evolve({ picking: null }),
     DraggedRevision: ($, { changeId }) => $.evolve({ draggedRevision: changeId }),
+    AskedCompare: ($, { changeId }) => startCompare($.evolve({}), changeId),
+    CancelledCompare: $ => $.evolve({ comparing: null, notice: '' }),
+    Compared: ($, { from, to, result }) => {
+      const compare = $.model.compare
+      return compare?.from === from && compare.to === to ? $.evolve({ compare: { from, to, result, problem: null } }) : $.evolve({})
+    },
+    CompareFailed: ($, { from, to, problem }) => {
+      const compare = $.model.compare
+      return compare?.from === from && compare.to === to ? $.evolve({ compare: { from, to, result: null, problem } }) : $.evolve({})
+    },
+    SwappedCompare: $ => {
+      if ($.model.compare === null) return $.evolve({})
+      const pair = { from: $.model.compare.to, to: $.model.compare.from }
+      return comparison($.run(vcsUrl.save(pair)), pair)
+    },
+    ClosedCompare: $ => {
+      const compare = $.model.compare
+      const revisions = visibleRevisions($.model)
+      const row = revisions.find(revision => revision.changeId === compare?.to) ?? revisions.find(revision => revision.changeId === compare?.from)
+      return $.evolve({ compare: null, patches: [], ...(row === undefined ? {} : { cursor: row.commitId }) }).run(
+        vcsUrl.save({ from: '', to: '' }, 'push'),
+        ...(row === undefined ? [] : [HtmlCommand.focus(rowRef(row.commitId), () => VcsHistoryMessage.Focused())]),
+      )
+    },
     DragEntered: ($, { changeId }) => $.evolve({ dropOver: changeId }),
     DragLeft: ($, { changeId }) => ($.model.dropOver === changeId ? $.evolve({ dropOver: null }) : $.evolve({})),
     Dropped: ($, { changeId, data }) => {
@@ -2910,8 +3227,25 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
             .attr('data-vcs-fetched', model.fetchedAt === null ? 'never' : 'fetched')
             .class(styles.fetched)
             .children(model.fetchedAt === null ? 'never fetched' : `Fetched ${TextKit.age({ now: model.now, at: model.fetchedAt, style: 'detail' })}`),
-        chipsRow(h, model),
-        fields(h, model),
+        // The landmarks, the search and Filter act on the list: they leave with it while two revisions are compared.
+        ...(model.compare === null ? [chipsRow(h, model), fields(h, model)] : []),
+        model.comparing !== null &&
+          model.compare === null &&
+          h.div
+            .attr('role', 'status')
+            .class(styles.pick)
+            .on('keydown', ({ key }) => (key === 'Escape' ? VcsHistoryMessage.CancelledCompare() : undefined))
+            .children(
+              h.span
+                .attr('data-vcs-compare-pick', model.comparing)
+                .children(
+                  `Pick the revision to compare ${log?.revisions.find(each => each.changeId === model.comparing)?.shortId ?? model.comparing.slice(0, 8)} with.`,
+                ),
+              Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledCompare() })
+                .attr('data-vcs-action', 'cancel-compare')
+                .class(buttonClasses.secondarySm)
+                .children('Cancel'),
+            ),
         model.picking !== null &&
           h.div
             .attr('role', 'status')
@@ -2932,34 +3266,38 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
             : targetOf(model) === null && model.opened
               ? h.p.attr('data-vcs-empty', 'no-thread').class(styles.status).children('No thread open: open a thread or pick a project')
               : null
-          : h.ul
-              .attr('role', 'listbox')
-              .attr('aria-label', 'Revisions')
-              .attr('aria-multiselectable', 'true')
-              .attr('data-vcs-rows', String(revisions.length))
-              .class(styles.list)
-              .children(
-                ...revisions.map(revision => rowView(h, model, revision, revision.commitId === cursor)),
-                revisions.length === 0
-                  ? h.li.class(styles.empty).children(
-                      model.query === '' ? 'No revisions in this view' : 'No revision matches the search',
-                      model.query !== '' &&
-                        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClearedSearch() })
-                          .class(buttonClasses.ghostSm)
-                          .children('Clear search'),
-                    )
-                  : [],
-                // The list's end asks for the next page two screens ahead; keyed by the rows drawn, each page observes afresh.
-                // At the cap it says how to narrow the view.
-                log.truncated && model.limit < mostRevisions
-                  ? h.li.key(`more:${revisions.length}`).attr('data-vcs-more', '').class(styles.sentinel).onMount(reachEnd)
-                  : log.truncated
-                    ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the list with Filter')
+          : model.compare !== null
+            ? compareView(h, model, model.compare)
+            : h.ul
+                // Keyed: a line that shows above the list must not rebuild it, which drops the focus and the scroll.
+                .key('vcs-rows')
+                .attr('role', 'listbox')
+                .attr('aria-label', 'Revisions')
+                .attr('aria-multiselectable', 'true')
+                .attr('data-vcs-rows', String(revisions.length))
+                .class(styles.list)
+                .children(
+                  ...revisions.map(revision => rowView(h, model, revision, revision.commitId === cursor)),
+                  revisions.length === 0
+                    ? h.li.class(styles.empty).children(
+                        model.query === '' ? 'No revisions in this view' : 'No revision matches the search',
+                        model.query !== '' &&
+                          Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClearedSearch() })
+                            .class(buttonClasses.ghostSm)
+                            .children('Clear search'),
+                      )
                     : [],
-                landedRow(h, model),
-              ),
+                  // The list's end asks for the next page two screens ahead; keyed by the rows drawn, each page observes afresh.
+                  // At the cap it says how to narrow the view.
+                  log.truncated && model.limit < mostRevisions
+                    ? h.li.key(`more:${revisions.length}`).attr('data-vcs-more', '').class(styles.sentinel).onMount(reachEnd)
+                    : log.truncated
+                      ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the list with Filter')
+                      : [],
+                  landedRow(h, model),
+                ),
         // The bar over a selection sits outside the list's scroll box, so it never covers the row it acts on.
-        standsInForReads(model.log) ? [] : marksBar(h, model),
+        standsInForReads(model.log) || model.compare !== null ? [] : marksBar(h, model),
       )
   },
   subscriptions: () => [
@@ -2998,6 +3336,8 @@ export const VcsHistory = VcsHistoryNoDeps.pipe(
       ReadOpening.layer.pipe(Layer.provide([FocusedThread.layer, ScopedProject.layer])),
       ShowRevision.layer,
       ReadPatch.layer,
+      RunCompare.layer,
+      ReadComparedPatch.layer,
       RunWrite.layer,
       RunRewrite.layer,
       RunAbandonSet.layer,

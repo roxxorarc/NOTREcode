@@ -575,6 +575,11 @@ program.pipe(
    adapted from dshfiles' `revision-graph-cell`, `vcs.log` stays authoritative), a workspace name on a chip filled with
    its lane colour, the change id at the row's end with its shortest unique prefix bold as `jj log` colours it, and
    jj's own italic `(empty)` and `(no description)`, on every width.
+3. **Two revisions compare in the graph itself**: Compare with… takes the next row pressed, and `vcs.compare` lists the
+   files between the two trees (at most 1000, with the full count), the older row first. Each patch is `vcs.diff` with
+   `from`. Both ids are resolved to commits before a diff names them, so an option, a range or a path is no revision, and
+   one that is gone fails with `VcsRevisionNotFound`. git's `@` is the working tree, untracked files included. The
+   selected revision and the pair are the panel's URL state (`revision`, `from`, `to`).
 
 ## Tests
 

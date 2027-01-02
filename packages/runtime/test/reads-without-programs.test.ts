@@ -34,6 +34,7 @@ const theProgramIsTheAnswer = [
   'threads.archiveHolds',
   'toolchain.packageManagers',
   'toolchain.plan',
+  'vcs.compare',
   'vcs.diff',
   'vcs.file',
   'vcs.log',

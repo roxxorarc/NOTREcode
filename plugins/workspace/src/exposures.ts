@@ -253,6 +253,23 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'vcs.compare',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['from', 'to'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'files',
+          lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R,copied=C}  [[{previousPath} => ]]{path}[[  +{additions} -{deletions}]]'],
+          empty: 'no file differs.',
+        },
+        { status: '{fileCount} file(s) differ; at most 1000 are listed.' },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'vcs.fetch',
     cli: { capabilities: ['tools', 'workspace'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:fetched.}'] },

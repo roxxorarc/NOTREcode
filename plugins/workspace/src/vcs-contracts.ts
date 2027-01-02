@@ -262,6 +262,35 @@ export const vcsShow = defineOperation({
   outcomes: ['VcsRevisionNotFound'],
 })
 
+/** One side of a comparison: the revision as the repository names it now. Git's uncommitted changes are `@`. */
+const ComparedRevision = Schema.Struct({ changeId: Schema.String, commitId: Schema.String, description: Schema.String })
+
+/** A file that differs between two revisions, by the path it has at `to` (at `from` when it is gone). */
+export const VcsComparedFile = Schema.Struct({
+  ...VcsFileChange.fields,
+  /** The path a rename or a copy moved the file from; null for every other status. */
+  previousPath: Schema.NullOr(Schema.String),
+})
+export type VcsComparedFile = typeof VcsComparedFile.Type
+
+export const vcsCompare = defineOperation({
+  id: 'vcs.compare',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The files that differ between two revisions of a jj or git repository, each with its status and its added and removed line counts. The two trees are compared directly, not from their common ancestor; `vcs.diff` with `from` reads the patch. At most 1000 files are listed, `fileCount` counts them all. Read-only.',
+  input: Schema.Struct({
+    root: Root,
+    thread: Thread,
+    from: RevisionRef.annotate({ description: 'The revision compared from: what `to` added is an addition. `@` is the working copy.' }),
+    to: RevisionRef.annotate({ description: 'The revision compared to. `@` is the working copy.' }),
+  }),
+  output: Schema.Struct({ ...Located, from: ComparedRevision, to: ComparedRevision, files: Schema.Array(VcsComparedFile), fileCount: Schema.Int }),
+  error: Schema.Union([...VcsError.members, VcsRevisionNotFound]),
+  // A link may name a revision that was abandoned since; "no such revision" answers it, it is not a failure.
+  outcomes: ['VcsRevisionNotFound'],
+})
+
 const WriteOutput = Schema.Struct({
   ...Located,
   /** What the command printed, trimmed: jj and git report fetches, pushes and undos on stderr. */
@@ -327,9 +356,16 @@ export const vcsDiff = defineOperation({
     path: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096))).annotate({
       description: 'One file, relative to the repository root.',
     }),
+    from: Schema.optionalKey(RevisionRef).annotate({
+      description: 'Compare from this revision to `revision`, tree to tree, instead of reading what `revision` changed on its parent.',
+    }),
+    previousPath: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096))).annotate({
+      description: 'With `from` and `path`: the path a renamed file had at `from` (`vcs.compare` names it), so the patch reads as a rename.',
+    }),
   }),
   output: Schema.Struct({ ...Located, patch: Schema.String, truncated: Schema.Boolean }),
-  error: VcsError,
+  error: Schema.Union([...VcsError.members, VcsRevisionNotFound]),
+  outcomes: ['VcsRevisionNotFound'],
 })
 
 /** The path is no file of the revision: it did not exist yet, was removed, or names a folder. */
@@ -575,6 +611,7 @@ export const vcsOperations = [
   vcsLog,
   vcsShow,
   vcsDiff,
+  vcsCompare,
   vcsFile,
   vcsPaths,
   vcsFetch,

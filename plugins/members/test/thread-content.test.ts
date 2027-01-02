@@ -108,6 +108,7 @@ const reading = ({ id, goal, plan, run }: On): ReadonlyArray<Call> => [
   ['vcs.log', { thread: id }],
   ['vcs.show', { thread: id, revision: '@' }],
   ['vcs.diff', { thread: id, revision: '@' }],
+  ['vcs.compare', { thread: id, from: 'main', to: '@' }],
   ['vcs.file', { thread: id, revision: '@', path: 'a.txt' }],
   ['vcs.resolveSource', { source: { _tag: 'ChangeSet', thread: id } }],
   ['vcs.snapshot', { source: { _tag: 'Revision', thread: id, revision: '@' }, side: 'head' }],

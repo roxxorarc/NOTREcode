@@ -35,6 +35,8 @@ import {
   vcsAbandon,
   vcsAbandonSet,
   vcsBookmarkSet,
+  vcsCompare,
+  type VcsComparedFile,
   vcsDescribe,
   vcsDescribeSet,
   vcsDiff,
@@ -169,9 +171,24 @@ const rebaseFlag = { revision: '-r', source: '-s', branch: '-b' } as const
 
 /** The most patch `vcs.diff` returns, and the most `vcs.show` reads to count lines. */
 const patchBytes = 512 * 1024
+/** The line a bounded read puts where it dropped output. A patch prefixes every line of a file, so no file can print it. */
+const droppedLine = /^… \(\d+ bytes dropped\)/m
+
+/** The most files `vcs.compare` lists: two far revisions of a large repository differ in more than a page can show. */
+const comparedFiles = 1_000
 
 /** The most of one file `vcs.file` hands back: a viewer reads it, and a longer file says it was cut. */
 const fileBytes = 1024 * 1024
+
+/** `git diff` from its second side to its first. `-R` swaps the prefixes too: named so, the old file stays `a/` and the new one `b/`. */
+const readBackwards = ['-R', '--src-prefix=b/', '--dst-prefix=a/']
+
+/** The part of a patch that is `path`'s: read with the file it was copied from, a patch holds that file's own changes too. */
+const patchOf = (patch: string, path: string) =>
+  patch.split(/^(?=diff --git )/mu).find(part => part.includes(`\ncopy to ${path}\n`) || part.includes(`\nrename to ${path}\n`)) ?? patch
+
+/** The path a patch's `--- a/` or `+++ b/` line names; git ends one that holds a space with a tab. */
+const headerPath = (line: string) => line.slice(6).replace(/\t$/u, '')
 
 /**
  * Added and removed lines per file of a git-format patch, by its `+++ b/<path>` (or `--- a/<path>` for a deletion).
@@ -185,9 +202,9 @@ const countLines = (patch: string): ReadonlyMap<string, { readonly additions: nu
     if (line.startsWith('diff --git ')) {
       file = undefined
       removedPath = ''
-    } else if (line.startsWith('--- ')) removedPath = line.startsWith('--- a/') ? line.slice(6) : ''
+    } else if (line.startsWith('--- ')) removedPath = line.startsWith('--- a/') ? headerPath(line) : ''
     else if (line.startsWith('+++ ')) {
-      const path = line.startsWith('+++ b/') ? line.slice(6) : removedPath
+      const path = line.startsWith('+++ b/') ? headerPath(line) : removedPath
       file = { additions: 0, deletions: 0 }
       counts.set(path, file)
     } else if (file !== undefined && line.startsWith('+')) file.additions += 1
@@ -328,6 +345,17 @@ const gitMissingRevision = /unknown revision|bad object|bad revision/u
 const uncommittedTitle = 'Uncommitted changes'
 /** Untracked files each need their own `git diff --no-index`: past this many, the patch lists the first ones only. */
 const untrackedPatches = 200
+
+interface Repository {
+  readonly root: string
+  readonly vcs: VcsKind
+}
+
+/** Two commit ids of one repository, compared tree to tree; `@` is git's working tree. */
+interface Between extends Repository {
+  readonly from: string
+  readonly to: string
+}
 
 export interface VcsHistoryDependencies {
   readonly jj: Jj
@@ -758,6 +786,22 @@ export const vcsHistoryContributions = ({
     return unplaced
   })
 
+  /** Each untracked file's patch against nothing, the first `untrackedPatches` of them; `reversed` reads it as removed. */
+  const gitUntrackedPatches = (root: string, paths: ReadonlyArray<string>, reversed = false) =>
+    Effect.forEach(
+      paths.slice(0, untrackedPatches),
+      path =>
+        Effect.map(
+          git.raw(['diff', '--no-color', ...(reversed ? readBackwards : []), '--no-index', '--', '/dev/null', path], {
+            cwd: root,
+            maxOutputBytes: 64 * 1024,
+            whenCut: 'tail',
+          }),
+          result => result.stdout.trimEnd(),
+        ),
+      { concurrency: 4 },
+    )
+
   /** The working copy's patch against HEAD (the empty tree before a first commit), untracked files included. */
   const gitUncommittedPatch = Effect.fn('vcs uncommitted patch git')(function* (root: string, path?: string) {
     const base = (yield* gitHead(root)) ?? emptyTree
@@ -766,16 +810,8 @@ export const vcsHistoryContributions = ({
       maxOutputBytes: logOutputBytes,
       whenCut: 'tail',
     })
-    const untracked = (yield* gitStatus(root)).filter(entry => entry.code === '??' && (path === undefined || entry.path === path)).slice(0, untrackedPatches)
-    const added = yield* Effect.forEach(
-      untracked,
-      entry =>
-        Effect.map(
-          git.raw(['diff', '--no-color', '--no-index', '--', '/dev/null', entry.path], { cwd: root, maxOutputBytes: 64 * 1024, whenCut: 'tail' }),
-          result => result.stdout.trimEnd(),
-        ),
-      { concurrency: 4 },
-    )
+    const untracked = (yield* gitStatus(root)).flatMap(entry => (entry.code === '??' && (path === undefined || entry.path === path) ? [entry.path] : []))
+    const added = yield* gitUntrackedPatches(root, untracked)
 
     return [tracked, ...added].filter(part => part.length > 0).join('\n')
   })
@@ -833,9 +869,13 @@ export const vcsHistoryContributions = ({
               }),
               Effect.orElseSucceed(() => null),
             )
-        : git
-            .raw(['rev-parse', '--verify', '--quiet', '--end-of-options', `${revision}^{commit}`], { cwd: located.root })
-            .pipe(Effect.map(result => (result.exitCode === 0 ? { changeId: result.stdout.trim(), commitId: result.stdout.trim() } : null)))
+        : git.raw(['rev-parse', '--verify', '--quiet', '--end-of-options', `${revision}^{commit}`], { cwd: located.root }).pipe(
+            Effect.map(result => {
+              const commitId = result.stdout.trim()
+              // `^<commit>` resolves too, and a diff would read it as the start of a range: only a plain id is a revision.
+              return result.exitCode === 0 && /^[0-9a-f]{40,64}$/u.test(commitId) ? { changeId: commitId, commitId } : null
+            }),
+          )
     const first = yield* resolve(input.revision)
     if (first !== null) return first
     const second = input.fallback === undefined ? null : yield* resolve(input.fallback)
@@ -872,8 +912,8 @@ export const vcsHistoryContributions = ({
   const revisionNotFound = (root: string, revision: string) =>
     new VcsRevisionNotFound({ revision, message: `No revision ${revision} in ${root}.`, hint: 'Pick a revision the graph lists, or refresh it.' })
 
-  const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
-    // A row of the graph names a frozen revision: three reads, none of which may snapshot. The uncommitted row is `@`.
+  /** A jj revision's ids and description. Only `@`, the uncommitted row, takes a snapshot first. */
+  const jjHead = Effect.fn('vcs head jj')(function* (root: string, revision: string) {
     const frozen = revision !== workingCopyId
     const head = yield* jj.text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root, ignoreWorkingCopy: frozen }).pipe(
       Effect.catchIf(
@@ -883,15 +923,23 @@ export const vcsHistoryContributions = ({
     )
     const decoded = decodeJjShow(head)
     if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`, 'Pick a revision the graph lists, or refresh it.')
-    const summary = yield* jj.text(['diff', '--summary', '-r', decoded.value.commitId], {
+
+    return decoded.value
+  })
+
+  const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
+    // A row of the graph names a frozen revision: three reads, none of which may snapshot. The uncommitted row is `@`.
+    const frozen = revision !== workingCopyId
+    const head = yield* jjHead(root, revision)
+    const summary = yield* jj.text(['diff', '--summary', '-r', head.commitId], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
       ignoreWorkingCopy: frozen,
     })
-    const patch = yield* jjPatch(root, decoded.value.commitId)
+    const patch = yield* jjPatch(root, head.commitId)
 
     const files = withCounts(FileChanges.fromJjSummary(summary), patch)
-    return { ...decoded.value, files }
+    return { ...head, files }
   })
 
   const gitShow = Effect.fn('vcs show git')(function* (root: string, revision: string) {
@@ -910,6 +958,127 @@ export const vcsHistoryContributions = ({
 
     const files = withCounts(FileChanges.fromGitNameStatus(changes), patch)
     return { changeId: commitId, commitId, description: body.join('\u001f').trim(), files }
+  })
+
+  /** One side of a comparison, resolved to a commit id before any diff names it; git's uncommitted changes stay `@`. */
+  const comparedRevision = Effect.fn('vcs compared revision')(function* (located: Repository, revision: string) {
+    const gone = () =>
+      new VcsRevisionNotFound({
+        revision,
+        message: `Revision ${revision} no longer exists in ${located.root}.`,
+        hint: 'It was abandoned, or its commit was collected. Pick two revisions the graph lists.',
+      })
+    if (located.vcs === 'jj') {
+      const head = yield* jjHead(located.root, revision).pipe(Effect.catchTag('VcsRevisionNotFound', () => Effect.fail(gone())))
+      return { ...head, description: head.description.trim() }
+    }
+    if (revision === workingCopyId) return { changeId: workingCopyId, commitId: workingCopyId, description: uncommittedTitle }
+    const at = yield* atRevision(located, { revision }).pipe(Effect.catchTag('VcsRevisionNotFound', () => Effect.fail(gone())))
+    const description = yield* git.text(['log', '-1', '--no-color', '--format=%B', '--end-of-options', at.commitId], { cwd: located.root })
+
+    return { ...at, description }
+  })
+
+  /**
+   * `git diff` between two commit ids, tree to tree. The uncommitted changes (`@`) are the working tree, which git only
+   * compares against a commit: as the first side the diff is read the other way round.
+   */
+  const gitBetween = (between: Between, format: ReadonlyArray<string>, paths: ReadonlyArray<string> = []) => {
+    const reversed = between.from === workingCopyId
+    const ends = reversed ? [between.to] : between.to === workingCopyId ? [between.from] : [between.from, between.to]
+    return [
+      'diff',
+      '--no-color',
+      '--no-ext-diff',
+      '-M',
+      ...(reversed ? readBackwards : []),
+      ...format,
+      ...ends,
+      '--',
+      ...paths.map(path => `:(literal)${path}`),
+    ]
+  }
+
+  /** The untracked files of a comparison with the uncommitted changes: git's own diff leaves them out. */
+  const untrackedBetween = Effect.fn('vcs untracked between')(function* (between: Between, paths?: ReadonlyArray<string>) {
+    if (between.from !== workingCopyId && between.to !== workingCopyId) return []
+    const listed = yield* git.text(['ls-files', '-z', '--others', '--exclude-standard'], {
+      cwd: between.root,
+      maxOutputBytes: logOutputBytes,
+      untrimmed: true,
+    })
+
+    return listed.split('\u0000').filter(path => path !== '' && (paths === undefined || paths.includes(path)))
+  })
+
+  /** The patch from one revision to another, whole or of `paths`, cut like `vcs.diff`'s. */
+  const patchBetween = Effect.fn('vcs patch between')(function* (between: Between, paths?: ReadonlyArray<string>) {
+    const bounded = { cwd: between.root, maxOutputBytes: logOutputBytes, whenCut: 'tail' } as const
+    if (between.from === between.to) return ''
+    if (between.vcs === 'jj')
+      return yield* jj.text(['diff', '--git', '--from', between.from, '--to', between.to, ...(paths === undefined ? [] : ['--', ...paths.map(rootFile)])], {
+        ...bounded,
+        ignoreWorkingCopy: true,
+      })
+    const tracked = yield* git.text(gitBetween(between, ['--patch'], paths), bounded)
+    const untracked = yield* gitUntrackedPatches(between.root, yield* untrackedBetween(between, paths), between.from === workingCopyId)
+
+    return [tracked, ...untracked].filter(part => part.length > 0).join('\n')
+  })
+
+  /** Every file that differs between two revisions, with its counts. */
+  const filesBetween = Effect.fn('vcs files between')(function* (between: Between) {
+    if (between.from === between.to) return []
+    const bounded = { cwd: between.root, maxOutputBytes: logOutputBytes }
+    if (between.vcs === 'jj') {
+      const changed = FileChanges.exactFromJjPaths(
+        yield* jj.text(['diff', '--from', between.from, '--to', between.to, '-T', FileChanges.jjChangedPathTemplate], { ...bounded, ignoreWorkingCopy: true }),
+      )
+      const counted = withCounts(changed, yield* patchBetween(between))
+      return changed.map((file, index): VcsComparedFile => ({
+        ...file,
+        additions: counted[index]?.additions ?? null,
+        deletions: counted[index]?.deletions ?? null,
+      }))
+    }
+    const changed = FileChanges.exactFromGitNames(yield* git.text(gitBetween(between, ['--name-status', '-z']), { ...bounded, untrimmed: true }))
+    const counts = FileChanges.countsFromGitNumstat(yield* git.text(gitBetween(between, ['--numstat', '-z']), { ...bounded, untrimmed: true }))
+    const untracked = yield* untrackedBetween(between)
+    const reversed = between.from === workingCopyId
+    const patches = yield* gitUntrackedPatches(between.root, untracked, reversed)
+    // Each patch holds one file, so its counts need no path, which git quotes when it holds an odd character.
+    const added = new Map(patches.flatMap((patch, index) => [...countLines(patch).values()].map(counted => [untracked[index] ?? '', counted] as const)))
+    const tracked = changed.map((file): VcsComparedFile => ({ ...file, additions: null, deletions: null, ...counts.get(file.path) }))
+    // A file the commit holds and the index dropped is listed twice, as gone and as untracked: it is one modified file.
+    const onDisk = new Set(untracked)
+    const held = new Set(tracked.map(file => file.path))
+
+    return [
+      ...tracked.map((file): VcsComparedFile => {
+        if (!onDisk.has(file.path)) return file
+        const kept = added.get(file.path)
+        // A binary file, or one whose patch was cut or not read: it is there, its lines are not counted.
+        if (kept === undefined) return { ...file, status: 'modified', additions: null, deletions: null }
+        return {
+          ...file,
+          status: 'modified',
+          additions: file.additions === null ? null : file.additions + kept.additions,
+          deletions: file.deletions === null ? null : file.deletions + kept.deletions,
+        }
+      }),
+      ...untracked
+        .filter(path => !held.has(path))
+        .map((path): VcsComparedFile => {
+          const counted = added.get(path)
+          return {
+            path,
+            previousPath: null,
+            status: FileChanges.statusOf(reversed ? 'D' : 'A'),
+            additions: counted?.additions ?? null,
+            deletions: counted?.deletions ?? null,
+          }
+        }),
+    ]
   })
 
   /** Runs one git write and keeps both streams: git reports fetches and pushes on stderr. */
@@ -1114,11 +1283,36 @@ export const vcsHistoryContributions = ({
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
+          if (input.from !== undefined) {
+            const from = yield* comparedRevision(located, input.from)
+            const to = yield* comparedRevision(located, input.revision)
+            const paths = input.path === undefined ? undefined : [...(input.previousPath === undefined ? [] : [input.previousPath]), input.path]
+            const whole = yield* patchBetween({ root: located.root, vcs: located.vcs, from: from.commitId, to: to.commitId }, paths)
+            const between = input.path === undefined || input.previousPath === undefined ? whole : patchOf(whole, input.path)
+            return {
+              root: located.root,
+              vcs: located.vcs,
+              patch: between.slice(0, patchBytes),
+              truncated: between.length > patchBytes || droppedLine.test(between),
+            }
+          }
           const gitRead = () =>
             input.revision === workingCopyId ? gitUncommittedPatch(located.root, input.path) : gitPatch(located.root, input.revision, input.path)
           const patch = located.vcs === 'jj' ? yield* jjPatch(located.root, input.revision, input.path) : yield* gitRead()
 
           return { root: located.root, vcs: located.vcs, patch: patch.slice(0, patchBytes), truncated: patch.length > patchBytes }
+        }),
+    }),
+    contribute(vcsCompare).impl({
+      name: 'vcs-compare',
+      run: input =>
+        Effect.gen(function* () {
+          const { root, vcs } = yield* locate(input)
+          const from = yield* comparedRevision({ root, vcs }, input.from)
+          const to = yield* comparedRevision({ root, vcs }, input.to)
+          const files = yield* filesBetween({ root, vcs, from: from.commitId, to: to.commitId })
+
+          return { root, vcs, from, to, files: files.slice(0, comparedFiles), fileCount: files.length }
         }),
     }),
     contribute(vcsPaths).impl({

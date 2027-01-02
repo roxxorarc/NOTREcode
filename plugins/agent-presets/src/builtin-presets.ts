@@ -158,6 +158,7 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
         'vcs.log',
         'vcs.show',
         'vcs.diff',
+        'vcs.compare',
         'vcs.file',
         'vcs.paths',
         'vcs.resolveSource',

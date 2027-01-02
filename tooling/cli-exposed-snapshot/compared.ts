@@ -100,6 +100,7 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'usage.requests',
   'usage.thread',
   'usage.threadTiming',
+  'vcs.compare',
   'vcs.diff',
   'vcs.file',
   'vcs.log',

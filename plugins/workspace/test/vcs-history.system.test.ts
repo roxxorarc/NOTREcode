@@ -5,6 +5,7 @@ import {
   vcsAbandon,
   vcsAbandonSet,
   vcsBookmarkSet,
+  vcsCompare,
   vcsDescribe,
   vcsDescribeSet,
   vcsDuplicate,
@@ -1104,6 +1105,183 @@ describe('vcs history', () => {
         const log = yield* kernel.invoke(vcsLog, { root })
         assert.strictEqual(log.vcs, 'git')
         assert.isDefined(log.revisions.find(revision => revision.description === 'base'))
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'git: two revisions of two branches compare by files, counts and patch, uncommitted changes included; one that is gone or no revision says so',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-compare-' })
+        const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
+        const kernel = yield* workspaceKernel()
+        const write = (name: string, text: string) => fs.writeFileString(path.join(root, name), text)
+        const commit = Effect.fnUntraced(function* (message: string) {
+          yield* git.text(['add', '-A'], { cwd: root })
+          yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', message], { cwd: root })
+          return yield* git.text(['rev-parse', 'HEAD'], { cwd: root })
+        })
+        const long = Array.from({ length: 20 }, (_, line) => `line ${line}\n`).join('')
+        yield* write('old name.txt', long)
+        yield* write('gone.txt', 'gone\n')
+        yield* git.text(['checkout', '-b', 'side'], { cwd: root })
+        const from = yield* commit('side: the files before')
+        yield* fs.rename(path.join(root, 'old name.txt'), path.join(root, 'new é "name".txt'))
+        yield* write('new é "name".txt', `${long}more\n`)
+        yield* fs.remove(path.join(root, 'gone.txt'))
+        yield* write('*.txt', 'a star\n')
+        yield* fs.writeFile(path.join(root, 'image.bin'), new Uint8Array([0, 1, 2, 0]))
+        const to = yield* commit('after')
+
+        const compared = yield* kernel.invoke(vcsCompare, { root, from: from.slice(0, 10), to })
+        assert.deepStrictEqual(
+          [compared.from, compared.to.commitId, compared.fileCount],
+          [{ changeId: from, commitId: from, description: 'side: the files before' }, to, 4],
+        )
+        assert.sameDeepMembers(
+          [...compared.files],
+          [
+            { path: '*.txt', previousPath: null, status: 'added', additions: 1, deletions: 0 },
+            { path: 'gone.txt', previousPath: null, status: 'deleted', additions: 0, deletions: 1 },
+            { path: 'image.bin', previousPath: null, status: 'added', additions: null, deletions: null },
+            { path: 'new é "name".txt', previousPath: 'old name.txt', status: 'renamed', additions: 1, deletions: 0 },
+          ],
+        )
+        // One file's patch: a rename reads as one, and a name that is a glob is that file alone.
+        const renamed = yield* kernel.invoke(vcsDiff, { root, from, revision: to, path: 'new é "name".txt', previousPath: 'old name.txt' })
+        assert.include(renamed.patch, 'rename from old name.txt')
+        assert.include(renamed.patch, '+more')
+        const star = yield* kernel.invoke(vcsDiff, { root, from, revision: to, path: '*.txt' })
+        assert.strictEqual(star.patch.match(/^diff --git/gmu)?.length, 1)
+        // The other way round, what was added is removed; one revision with itself differs in nothing.
+        const back = yield* kernel.invoke(vcsCompare, { root, from: to, to: from })
+        assert.deepInclude(
+          back.files.find(file => file.path === '*.txt'),
+          { status: 'deleted', additions: 0, deletions: 1 },
+        )
+        assert.strictEqual((yield* kernel.invoke(vcsCompare, { root, from, to: from })).fileCount, 0)
+        assert.strictEqual((yield* kernel.invoke(vcsDiff, { root, from, revision: from })).patch, '')
+
+        // The uncommitted changes on either side, untracked files with them.
+        yield* write('README.md', 'app base\nedited\n')
+        yield* write('un tracked.txt', 'one\ntwo\n')
+        // Out of the index and still on disk: git names it deleted and untracked, and it is one modified file.
+        yield* git.text(['rm', '--cached', '-q', '--', ':(literal)*.txt'], { cwd: root })
+        yield* write('*.txt', 'a star\nand more\n')
+        // The same for a binary file, whose lines nobody counts.
+        yield* git.text(['rm', '--cached', '-q', '--', 'image.bin'], { cwd: root })
+        const dirty = yield* kernel.invoke(vcsCompare, { root, from: to, to: '@' })
+        assert.strictEqual(dirty.to.description, 'Uncommitted changes')
+        assert.sameDeepMembers(
+          [...dirty.files],
+          [
+            { path: 'README.md', previousPath: null, status: 'modified', additions: 1, deletions: 0 },
+            { path: 'un tracked.txt', previousPath: null, status: 'added', additions: 2, deletions: 0 },
+            { path: '*.txt', previousPath: null, status: 'modified', additions: 2, deletions: 1 },
+            { path: 'image.bin', previousPath: null, status: 'modified', additions: null, deletions: null },
+          ],
+        )
+        // An untracked file longer than what is read of it says it was cut.
+        assert.isFalse((yield* kernel.invoke(vcsDiff, { root, from: to, revision: '@', path: 'un tracked.txt' })).truncated)
+        yield* write('long.txt', 'a long line\n'.repeat(8000))
+        assert.isTrue((yield* kernel.invoke(vcsDiff, { root, from: to, revision: '@', path: 'long.txt' })).truncated)
+        yield* fs.remove(path.join(root, 'long.txt'))
+        const undone = yield* kernel.invoke(vcsCompare, { root, from: '@', to })
+        assert.deepInclude(
+          undone.files.find(file => file.path === 'README.md'),
+          { status: 'modified', additions: 0, deletions: 1 },
+        )
+        assert.deepInclude(
+          undone.files.find(file => file.path === 'un tracked.txt'),
+          { status: 'deleted', additions: 0, deletions: 2 },
+        )
+        assert.include((yield* kernel.invoke(vcsDiff, { root, from: '@', revision: to, path: 'un tracked.txt' })).patch, '-two')
+
+        // A revision the repository does not hold, an option and a range are answers, never a git argument or a path.
+        const written = path.join(parent, 'written')
+        for (const wrong of [
+          '0123456789abcdef0123456789abcdef01234567',
+          'no-such-branch',
+          'main..side',
+          `^${from}`,
+          `--output=${written}`,
+          ` --output=${written}`,
+        ]) {
+          for (const input of [
+            { root, from: wrong, to },
+            { root, from, to: wrong },
+          ]) {
+            const exit = yield* Effect.exit(kernel.invoke(vcsCompare, input))
+            assert.isTrue(Exit.isFailure(exit), wrong)
+            if (!wrong.includes('--')) assert.include(JSON.stringify(exit), 'no longer exists')
+          }
+          assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(vcsDiff, { root, from: wrong, revision: to }))), wrong)
+        }
+        assert.isFalse(yield* fs.exists(written))
+        // A path outside the repository reads nothing.
+        yield* fs.writeFileString(path.join(parent, 'secret.txt'), 'outside\n')
+        const outside = yield* Effect.exit(kernel.invoke(vcsDiff, { root, from, revision: '@', path: '../secret.txt' }))
+        assert.notInclude(JSON.stringify(outside), '+outside')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'jj: two changes compare tree to tree, a rename keeps both paths, and an abandoned change says so',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const idOf = (revset: string) => jj.text(['log', '--no-graph', '-r', revset, '-T', 'change_id'], { cwd: root })
+        const long = Array.from({ length: 20 }, (_, line) => `line ${line}\n`).join('')
+        yield* fs.makeDirectory(path.join(root, 'src'))
+        yield* fs.writeFileString(path.join(root, 'src/old.ts'), long)
+        yield* jj.text(['describe', '-m', 'one side'], { cwd: root })
+        const from = yield* idOf('@')
+        yield* jj.text(['new', 'main', '-m', 'the other side'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'other.txt'), 'other\n')
+        const to = yield* idOf('@')
+        yield* jj.text(['new', from, '-m', 'renamed'], { cwd: root })
+        yield* fs.rename(path.join(root, 'src/old.ts'), path.join(root, 'src/new.ts'))
+        yield* fs.writeFileString(path.join(root, 'src/new.ts'), `${long}more\n`)
+        const renamed = yield* idOf('@')
+
+        const sides = yield* kernel.invoke(vcsCompare, { root, from, to })
+        assert.deepStrictEqual([sides.vcs, sides.from.changeId, sides.to.description], ['jj', from, 'the other side'])
+        assert.sameDeepMembers(
+          [...sides.files],
+          [
+            { path: 'other.txt', previousPath: null, status: 'added', additions: 1, deletions: 0 },
+            { path: 'src/old.ts', previousPath: null, status: 'deleted', additions: 0, deletions: 20 },
+          ],
+        )
+        // `@` takes the working copy as it is on disk now.
+        const moved = yield* kernel.invoke(vcsCompare, { root, from, to: '@' })
+        assert.deepStrictEqual([...moved.files], [{ path: 'src/new.ts', previousPath: 'src/old.ts', status: 'renamed', additions: 1, deletions: 0 }])
+        const patch = yield* kernel.invoke(vcsDiff, { root, from, revision: renamed, path: 'src/new.ts', previousPath: 'src/old.ts' })
+        assert.include(patch.patch, 'rename from src/old.ts')
+        assert.include(patch.patch, '+more')
+        assert.isFalse(patch.truncated)
+
+        // A copy's patch is its own: the changes of the file it was copied from stay out.
+        yield* jj.text(['new', from, '-m', 'copied'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'src/old.ts'), `${long}only in the source\n`)
+        yield* fs.writeFileString(path.join(root, 'src/copy.ts'), `${long}only in the copy\n`)
+        const copied = (yield* kernel.invoke(vcsCompare, { root, from, to: '@' })).files.find(file => file.path === 'src/copy.ts')
+        assert.deepInclude(copied, { status: 'copied', previousPath: 'src/old.ts' })
+        const copy = yield* kernel.invoke(vcsDiff, { root, from, revision: yield* idOf('@'), path: 'src/copy.ts', previousPath: 'src/old.ts' })
+        assert.include(copy.patch, 'only in the copy')
+        assert.notInclude(copy.patch, 'only in the source')
+
+        yield* jj.text(['abandon', to], { cwd: root })
+        const gone = yield* Effect.exit(kernel.invoke(vcsCompare, { root, from, to }))
+        assert.isTrue(Exit.isFailure(gone))
+        assert.include(JSON.stringify(gone), 'no longer exists')
       }).pipe(Effect.provide(services)),
     60_000,
   )
