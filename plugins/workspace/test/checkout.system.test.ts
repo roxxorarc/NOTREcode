@@ -160,7 +160,7 @@ esac
     }).pipe(Effect.provide(services)),
   )
 
-  it.live('after a creation killed while git registers the folder, the next one names the command that clears its record and removes nothing itself', () =>
+  it.live('after a creation killed while git registers the folder, the next one clears that record and makes the workspace', () =>
     Effect.gen(function* () {
       const { root } = yield* initRepo
       const fs = yield* FileSystem.FileSystem
@@ -190,20 +190,11 @@ kill -9 $PPID
       assert.isFalse(yield* fs.exists(`${root}-threads/thread-killed`))
       assert.strictEqual(yield* fs.readFileString(lock), 'initializing')
 
-      const kernel = yield* workspaceKernel()
-      const refused = yield* Effect.flip(kernel.invoke(workspacesCreate, input))
-      assert.strictEqual(refused._tag, 'JjCommandFailed')
-      if (refused._tag !== 'JjCommandFailed') return
-      assert.include(refused.message, `${root}-threads/thread-killed`)
-      assert.include(refused.hint, 'initializing')
-      assert.strictEqual(yield* fs.readFileString(lock), 'initializing', 'nothing removes the lock but the person who runs the command')
-
-      const clear = /`(git [^`]* worktree remove [^`]*)`/u.exec(refused.hint)?.[1] ?? ''
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      assert.strictEqual(Number(yield* spawner.exitCode(ChildProcess.make('/bin/sh', ['-c', clear], { stdin: 'ignore' }))), 0, refused.hint)
-      const created = yield* kernel.invoke(workspacesCreate, input)
+      // The folder is gone and the kill left no process behind: the next creation clears that one record by itself.
+      const created = yield* (yield* workspaceKernel()).invoke(workspacesCreate, input)
+      assert.strictEqual(created.path, `${root}-threads/thread-killed`)
       assert.strictEqual(yield* fs.readFileString(`${created.path}/README.md`), 'base\n')
-      assert.isFalse(yield* fs.exists(lock))
+      assert.isFalse(yield* fs.exists(lock), 'the record of a folder nobody holds is gone')
     }).pipe(Effect.provide(services)),
   )
 

@@ -7,7 +7,7 @@ import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notreco
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { orNoFolder, WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Config, type Duration, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
+import { Clock, Config, type Duration, Effect, Exit, FileSystem, Match, Option, Path, Result } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { removeFolder } from './folder-removal.ts'
@@ -75,6 +75,7 @@ import type { Git } from './git.ts'
 import { Ignored } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { RemovalLock } from './removal-lock.ts'
+import { leftWorktreeRecord } from './worktree-records.ts'
 import { makePool } from './pool.ts'
 import type { PoolStore } from './pool-store.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
@@ -91,7 +92,17 @@ import type { LandedVerdicts } from './landed-verdicts.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
 import { JjState } from '@notrecode/runtime-contracts/jj-state'
 import { PersonGate, type PersonGateStep } from '@notrecode/runtime-contracts/person-only'
+import { shellWord } from '@notrecode/runtime-contracts/notre-command'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+
+/**
+ * What a creation learns about the branch a failed `git worktree add -b` left behind: freed so the creation can try
+ * again, none of ours, or kept with the reason a person reads.
+ */
+type BranchVerdict = { readonly tag: 'none' } | { readonly tag: 'freed' } | { readonly tag: 'kept'; readonly holder: string; readonly hint: string }
+
+const noBranch: BranchVerdict = { tag: 'none' }
+const freedBranchRecord: BranchVerdict = { tag: 'freed' }
 
 /**
  * Which project a `workspaces.create` or `workspaces.recipe` call acts on, and where that answer came from: a refusal
@@ -842,6 +853,65 @@ export const workspaceContributions = ({
       })
     })
 
+  /**
+   * `git worktree add -b <branch>` makes the branch before it writes the folder, so the attempt a killed creation left
+   * behind leaves one and the next meets "a branch named … already exists". That one branch is freed when it holds
+   * nothing the base does not; one that holds commits of its own stays, and the refusal names it.
+   */
+  const freedBranch = Effect.fn('workspace branch an add left')(function* (input: {
+    readonly project: string
+    readonly branch?: string | undefined
+    readonly base?: string | undefined
+    readonly vcs: 'git' | 'jj'
+  }) {
+    if (input.vcs !== 'git' || input.branch === undefined || input.base === undefined) return noBranch
+    const reference = `refs/heads/${input.branch}`
+    const present = yield* git.raw(['rev-parse', '--verify', '--quiet', reference], { cwd: input.project })
+    if (present.exitCode !== 0) return noBranch
+    const ahead = yield* git.text(['rev-list', '--count', `${input.base}..${reference}`], { cwd: input.project })
+    if (Number(ahead) > 0)
+      return {
+        tag: 'kept' as const,
+        holder: `The branch ${input.branch} a killed creation left holds ${ahead} commit${ahead === '1' ? '' : 's'} the workspace's base does not.`,
+        hint: `Look at them with \`git -C ${shellWord(input.project)} log ${input.branch}\`, carry them where they belong, then delete that branch with \`git -C ${shellWord(input.project)} branch -D ${input.branch}\` and create the workspace again.`,
+      }
+    yield* git.text(['branch', '-D', input.branch], { cwd: input.project })
+
+    return freedBranchRecord
+  })
+
+  /**
+   * Creates one checkout: clears the git worktree record a killed creation left for that folder when nothing holds it
+   * (`leftWorktreeRecord`) and frees the branch such an attempt left when it holds nothing, then tries once more. What it
+   * cannot free runs the command anyway, so its own message and exit code reach the caller, and names the holder.
+   */
+  const createdCheckout = (
+    input: {
+      readonly project: string
+      readonly folder: string
+      readonly thread: string
+      readonly vcs: 'git' | 'jj'
+      readonly branch?: string | undefined
+      readonly base?: string | undefined
+    },
+    create: () => Effect.Effect<void, JjCommandFailed | GitCommandFailed>,
+  ): Effect.Effect<void, JjCommandFailed | GitCommandFailed, Kernel> =>
+    Effect.gen(function* () {
+      const record = yield* leftWorktreeRecord({ fs, path, spawner, git, jj }, input)
+      const made = yield* Effect.result(create())
+      if (!Result.isFailure(made)) return
+      const refusal = record.tag === 'kept' ? record : yield* freedBranch(input)
+      if (refusal.tag === 'kept')
+        return yield* Effect.fail(
+          made.failure._tag === 'JjCommandFailed'
+            ? new JjCommandFailed({ ...made.failure, message: refusal.holder, hint: refusal.hint })
+            : new GitCommandFailed({ ...made.failure, hint: `${refusal.holder} ${refusal.hint}` }),
+        )
+      if (refusal.tag === 'freed') return yield* create()
+
+      return yield* Effect.fail(made.failure)
+    })
+
   /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
   const createRepos = (
     thread: string,
@@ -869,21 +939,26 @@ export const workspaceContributions = ({
                 yield* git.submoduleUpdate(superproject.directory)
                 yield* git.checkoutBranch({ cwd: directory, branch: workspaceName(thread) })
               } else {
-                yield* git.worktreeAdd({ project: repo.project, path: directory, branch: workspaceName(thread), base: head ?? from })
+                yield* createdCheckout(
+                  { project: repo.project, folder: directory, thread, vcs: 'git', branch: workspaceName(thread), base: head ?? from },
+                  () => git.worktreeAdd({ project: repo.project, path: directory, branch: workspaceName(thread), base: head ?? from }),
+                )
               }
             } else {
               const name = multi ? `${branch}-${repo.name}` : branch
               const resolved = yield* JjBase.resolve(jj, { project: repo.project, requested, pluginBase: base })
               from = resolved.base
-              // JJ can publish the name before it finishes writing the tree.
-              yield* checkout({ jj, spawner, project: repo.project, directory, name, revision: head ?? resolved.revision }).pipe(
-                Effect.interruptible,
-                Effect.onError(() =>
-                  Effect.gen(function* () {
-                    const read = { cwd: repo.project, ignoreWorkingCopy: true }
-                    const registered = yield* jj.text(['workspace', 'root', '--name', name], read)
-                    if (registered === (yield* fs.realPath(directory))) yield* jj.text(['workspace', 'forget', name], read)
-                  }).pipe(Effect.ignore),
+              yield* createdCheckout({ project: repo.project, folder: directory, thread, vcs: 'jj' }, () =>
+                // JJ can publish the name before it finishes writing the tree.
+                checkout({ jj, spawner, project: repo.project, directory, name, revision: head ?? resolved.revision }).pipe(
+                  Effect.interruptible,
+                  Effect.onError(() =>
+                    Effect.gen(function* () {
+                      const read = { cwd: repo.project, ignoreWorkingCopy: true }
+                      const registered = yield* jj.text(['workspace', 'root', '--name', name], read)
+                      if (registered === (yield* fs.realPath(directory))) yield* jj.text(['workspace', 'forget', name], read)
+                    }).pipe(Effect.ignore),
+                  ),
                 ),
               )
             }

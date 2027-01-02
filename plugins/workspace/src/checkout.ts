@@ -127,22 +127,32 @@ const oneAddAtATime = Effect.fn('workspace add lock')(function* (jj: Jj, project
 })
 
 /**
+ * The folder and the state git names when a creation finds a record of the folder it wants: `locked` one a killed
+ * creation left behind, `already registered` one that lost its lock. Null for any other failure.
+ */
+const leftRecordIn = (stderr: string) => {
+  const found = /'(?<folder>[^\n]+)' is a missing but (?<state>locked|already registered) worktree/u.exec(stderr)?.groups
+
+  return found?.folder === undefined ? null : { folder: found.folder, locked: found.state === 'locked' }
+}
+
+/**
  * Git locks its record of a worktree while it makes the folder. An add killed there leaves the record, and git then refuses
- * that folder. Nothing here removes it: a lock can be someone's own, or a git that still runs. The hint has the command.
+ * that folder. This only puts the command in words: a lock can be someone's own, or a git that still runs, and what
+ * decides whether one is cleared is `leftWorktreeRecord`.
  */
 const explainLeftRecord = (project: string) => (error: JjCommandFailed) => {
-  const found = /'(?<folder>[^\n]+)' is a missing but (?<state>locked|already registered) worktree/u.exec(error.stderr)?.groups
-  if (found?.folder === undefined) return error
+  const found = leftRecordIn(error.stderr)
+  if (found === null) return error
   const git = `git -C ${shellWord(project)} worktree`
   const clear = `\`${git} remove --force --force ${shellWord(found.folder)}\``
 
   return new JjCommandFailed({
     ...error,
-    message: `Git still has a ${found.state === 'locked' ? 'locked ' : ''}record of the folder ${found.folder}, which holds no checkout.`,
-    hint:
-      found.state === 'locked'
-        ? `A creation that was killed leaves such a record. \`${git} list --porcelain\` shows why it is locked: if it says "initializing" and no creation is running, clear this one record with ${clear}, then create the workspace again.`
-        : `Clear this one record with ${clear}, then create the workspace again.`,
+    message: `Git still has a ${found.locked ? 'locked ' : ''}record of the folder ${found.folder}, which holds no checkout.`,
+    hint: found.locked
+      ? `A creation killed while git registered the folder leaves such a record. It is cleared on its own once its folder is gone and nothing works in it; ${clear} clears it otherwise, then create the workspace again.`
+      : `Clear this one record with ${clear}, then create the workspace again.`,
   })
 }
 
