@@ -116,6 +116,8 @@ export const entries: ReadonlyArray<Exposure> = [
       ],
       empty: 'no stored spans; turn tracing on with `notre plugins enable tracing`, then run something.',
       after: [
+        // The hours the rows above were totalled over: a total means nothing without them.
+        'hours {window.from|time} to {window.until|time}',
         {
           when: '{slowest|count|unless:0}',
           lines: [

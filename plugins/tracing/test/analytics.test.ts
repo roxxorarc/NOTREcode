@@ -230,6 +230,22 @@ describe('analytics.operations', () => {
     }).pipe(Effect.provide(services())),
   )
 
+  // Ask em3p4h8g: `last: "1h"` at 11:57 totalled from 10:00, and nothing in the answer said so.
+  it.effect('names the hours it answered for, so a total is read next to the window it covers', () =>
+    Effect.gen(function* () {
+      const now = Date.UTC(2027, 0, 1, 11, 57)
+      yield* TestClock.setTime(now)
+      yield* seeded([spanOf({ operation: 'chat.invoke', startedAt: now - 60_000, durationMs: 1 })])
+      const kernel = yield* reader()
+      // `last: "1h"` starts at 10:57, and the totals are hourly: the window opens at 10:00 and ends at the read.
+      const answer = yield* kernel.invoke(analyticsOperations, { last: '1h' })
+      assert.deepStrictEqual(answer.window, { from: Date.UTC(2027, 0, 1, 10), until: now })
+      // No `last`: the totals hold whatever the store kept, so the window opens at their oldest hour, 11:00 here.
+      const all = yield* kernel.invoke(analyticsOperations, {})
+      assert.deepStrictEqual(all.window, { from: Date.UTC(2027, 0, 1, 11), until: now })
+    }).pipe(Effect.provide(services())),
+  )
+
   it.effect('a traced call stores the UTF-8 size of its answer as JSON, and the report totals it', () =>
     Effect.gen(function* () {
       yield* Effect.scoped(

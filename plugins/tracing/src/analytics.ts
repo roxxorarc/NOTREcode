@@ -84,6 +84,14 @@ const OperationStats = Schema.Struct({
 /** An operation the current generation declares that no call reached in the window. */
 const IdleOperation = Schema.Struct({ operationId: Schema.String, plugin: Schema.NullOr(Schema.String) })
 
+/** The hours a read answered for: the totals are hourly, so the window starts on the hour, and it ends where the read did. */
+const AnswerWindow = Schema.Struct({
+  /** Epoch milliseconds of the first hour totalled: the hour `since` or `last` falls in, or the oldest hour held. */
+  from: Count,
+  /** Epoch milliseconds of the read, or of `until`: the hour after the last call is in the window and empty. */
+  until: Count,
+})
+
 const Ranking = Schema.Literals(['calls', 'failures', 'time', 'slowest'])
 type Ranking = typeof Ranking.Type
 
@@ -118,6 +126,8 @@ const AnalyticsAnswer = Schema.Struct({
   countedSince: Schema.NullOr(Count),
   /** The same for named callers, times and slowest calls, which are kept 14 days. */
   callersSince: Schema.NullOr(Count),
+  /** The hours the figures above cover, so a total is read next to the window it was totalled over. */
+  window: AnswerWindow,
 })
 
 export const analyticsOperations = defineOperation({
@@ -522,6 +532,8 @@ export const operationAnalytics =
         ...(input.idle === true && idle !== undefined ? { idle: idle.map(({ row, plugin }) => ({ operationId: row.operationId, plugin })) } : {}),
         countedSince,
         callersSince,
+        // The same hours the queries above were narrowed to, plus the moment this read reached.
+        window: { from: sinceHour === null ? (countedSince ?? now) : sinceHour * hourMillis, until: input.until ?? now },
       }
     })
   }
