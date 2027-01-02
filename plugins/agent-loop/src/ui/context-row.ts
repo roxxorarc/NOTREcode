@@ -7,7 +7,8 @@ import { classes, truncate } from '@notrecode/web-plugin/design'
 import { foldLine } from '@notrecode/web-plugin/fold-line'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema } from 'effect'
-import { ContextReminder, PanelChange } from '../context-reminder.ts'
+import { ContextReminder } from '../context-reminder.ts'
+import { PanelChange } from '../panel-summary.ts'
 
 /**
  * The reminder the loop posts its agent when its runtime context changed (a skill loaded, a file changed, the time):

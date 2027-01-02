@@ -1,26 +1,7 @@
 import type { Message } from '@notrecode/threads/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Schema } from 'effect'
-
-/**
- * One change of a plugin's own summary, the time as epoch millis: every reader writes it in its own zone and clock style
- * (`TextKit.clock`), never the writer's.
- */
-export const PanelChange = Schema.Struct({
-  /** What happened, in the contributing plugin's own words: "Sam ticked jacket". */
-  text: Schema.String,
-  /** When it happened; absent from a row that names no time ("and 2 more changes"). */
-  at: Schema.optionalKey(Schema.Number),
-})
-
-/** What a plugin wrote of a panel's changes: a heading that counts them, then a row per change. */
-export const PanelSummary = Schema.Struct({
-  /** How many changes the heading counts. */
-  count: Schema.Int,
-  /** What the heading counts from; absent when it counts every change. */
-  since: Schema.optionalKey(Schema.Number),
-  rows: Schema.Array(PanelChange),
-})
+import { PanelSummary } from './panel-summary.ts'
 
 /**
  * The part the loop's context reminder carries beside its `<system-reminder>` text, as a person reads it. Kinds stay

@@ -112,12 +112,8 @@ const pageStep = new URL('../../../apps/web/src/pure-contract-calls.ts', import.
 // 84 600 → 84 650 (2027-01-01): with pako the client is 84 634 B, 49 B over main's 84 585 B. The RunFailureAction schema and
 // three optional `action` fields the client decodes add ~49 B; the new operations are tree-shaken out, so trimming their
 // texts saves 0 B. Reversible when the operation registry lands.
-// 84 650 → 84 800 (2027-01-02): the shared-pages line measures 84 788 B, main 82e80f469012 stays under 84 650. No module
-// entered the chunk: the client decodes two contracts that became structs — a panel's closed state says whether a newer
-// version holds every value (`PanelClosed`), and a panel's change summary carries each time as data for the reader to
-// format in the person's clock style (`PanelSummary`). Moving their field descriptions into comments saved 0 B.
 // This is the published client, bundled without the step of our page: a page of somebody else carries the help texts.
-const budgetGzipBytes = 84_800
+const budgetGzipBytes = 84_650
 
 // The same client built the way our page is (`pureContractCalls`): the help texts of operations and their fields stay on
 // the server. Measured 73 713 B gz on 2026-12-27, with ~700 B of room for ordinary growth. With pako at level 6 (see
