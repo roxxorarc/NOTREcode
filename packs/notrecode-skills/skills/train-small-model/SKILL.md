@@ -82,10 +82,11 @@ many judge rounds; most of it is about not fooling yourself. The record of that 
 3. `pgrep -f` on an ssh command line matches the shell running it: anchor the pattern (`^…`) or start the process under
    a fixed name (`exec -a <name>`). Every long or remote step gets a deadline or a trigger that wakes you; a silent ssh
    that never returns leaves the host idle.
-4. Keep everything in one folder of our own on that machine. Training rows stay there as that machine's one copy,
-   readable by the owner only (mode 600), in an ignored folder; no copy anywhere else. Do not delete them after a run:
-   the next round needs them. On a machine that belongs to somebody else, keep them only if the
-   owner of the rows said so; otherwise remove the folder when the work ends.
+4. Keep everything in one folder of our own on that machine. Training rows of real messages live on the owner's own
+   machines: one copy, readable by the owner only (mode 600), in an ignored folder. Do not delete that copy after a run: the
+   next round needs it. On a shared machine, copy the rows in at the start of a run and remove them when the run ends;
+   before you remove a copy, check that a full one with the same checksums is on one of the owner's own machines.
+   Invented data may stay there.
 5. On a Windows host the card's memory also counts against what Windows can promise to programs. Cap the share of the
    card a run may take, log Windows' free virtual memory about every 30 s next to the temperature, and have the
    guard stop the run before it gets low. Measure the first 20 steps before you walk away.
