@@ -102,13 +102,13 @@ describe('web: a NOTREui card in two windows', () => {
           // The other windows were not reloaded: the answer reached them through the card's shared panel.
           yield* answered(two)
           yield* answered(small)
-          // The agent's next step heard the press: one quiet line in the person's words, what was picked and no key of the
-          // card's own bookkeeping.
-          yield* seeText(one, '[data-part="context-updated"]', 'Sam answered Canary')
+          // The agent's next step heard the press: one quiet line that counts the changes.
+          yield* seeText(one, '[data-part="context-updated"]', '1 change')
           assert.strictEqual(yield* Effect.promise(() => two.locator(island).getAttribute('data-notreui-locked')), 'true')
           yield* paths.shoot(two, 'live-card-other-after-desktop.png')
-          // Open on a desktop, the line takes the room its words need instead of ending in an ellipsis.
+          // Open, it says the change in the person's words: who picked what, and no key of the card's own bookkeeping.
           yield* Effect.promise(() => one.locator('[data-part="context-updated"]').last().click())
+          yield* seeText(one, '[data-part="context-updated-body"]:not([hidden])', 'Sam answered Canary')
           yield* readAtNewest(one)
           yield* paths.shoot(one, 'live-card-pressed-desktop.png')
           // One word per concept on a phone too: Copy program keeps both words, on the one line of Expand and Pin.
