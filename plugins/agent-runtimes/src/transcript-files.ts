@@ -1,4 +1,5 @@
-import { Host } from '@notrecode/host/host'
+import { Host, LockHolder } from '@notrecode/host'
+import { processState } from '@notrecode/kernel/process-state'
 import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { Sha256 } from '@notrecode/transport/sha256'
 import { Clock, Context, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
@@ -22,16 +23,30 @@ export const readerPrefix = '.notre-reader-'
 const tempPrefix = '.notre-convert-'
 /** Making a marker and writing its `owner` are two steps: one this old with no owner lost its process between them. */
 const ownerlessMs = 60_000
+/**
+ * The locks and leases this process holds now. A marker it names is held whatever its mtime says: a clock set forward makes
+ * the process look younger than its own lease, and the lease would read as another program's.
+ */
+const heldHere = processState({ key: '@notrecode/agent-runtimes/transcript-files#heldHere', make: () => new Set<string>() })
 
-/** Whether the process a lock or reader marker names is gone. Whatever cannot be read leaves the marker held. */
+/**
+ * Whether the process a lock or reader marker names no longer holds it: the pid is gone, or it now belongs to a program that
+ * started after the marker was written. The same check the server's own lock uses (`LockHolder.holds`). Whatever cannot be
+ * read leaves the marker held.
+ */
 export const staleMarker = Effect.fnUntraced(
   function* (marker: string) {
+    if (heldHere.has(marker)) return false
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const owner = yield* fs.readFileString(path.join(marker, 'owner')).pipe(Effect.option)
     if (Option.isSome(owner)) {
       const pid = Number(owner.value)
-      return Number.isSafeInteger(pid) && pid > 0 && !(yield* (yield* Host).isAlive(pid))
+      if (!(Number.isSafeInteger(pid) && pid > 0)) return false
+      // A host without a process service (a Worker, a browser) has no `ps` to read: there only the pid's liveness is checked.
+      const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+      if (Option.isNone(spawner)) return !(yield* (yield* Host).isAlive(pid))
+      return !(yield* LockHolder.holds({ pid, lock: marker }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value)))
     }
     const now = yield* Clock.currentTimeMillis
 
@@ -235,8 +250,13 @@ export const lockProfile = Effect.fnUntraced(function* (profile: string) {
       Effect.catch(error =>
         error.reason._tag === 'AlreadyExists' ? Effect.flatMap(takeOver(lock), gone => (gone ? take : Effect.fail(error))) : Effect.fail(error),
       ),
+      Effect.tap(() => Effect.sync(() => heldHere.add(lock))),
     ),
-    () => fs.remove(lock, { recursive: true }).pipe(Effect.ignore),
+    () =>
+      fs.remove(lock, { recursive: true }).pipe(
+        Effect.ignore,
+        Effect.tap(() => Effect.sync(() => heldHere.delete(lock))),
+      ),
   )
   yield* markOwner(lock)
   const root = path.join(profile, 'projects')
@@ -342,8 +362,13 @@ export const holdTranscript = Effect.fn('transcript hold')(function* (home: stri
         }
         yield* fs.makeDirectory(lease)
         yield* markOwner(lease)
+        yield* Effect.sync(() => heldHere.add(lease))
       }),
     ),
-    () => fs.remove(lease, { recursive: true }).pipe(Effect.ignore),
+    () =>
+      fs.remove(lease, { recursive: true }).pipe(
+        Effect.ignore,
+        Effect.tap(() => Effect.sync(() => heldHere.delete(lease))),
+      ),
   )
 })

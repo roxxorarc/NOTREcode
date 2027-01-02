@@ -4,7 +4,17 @@ import { Effect, Exit, Fiber, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { Host } from '@notrecode/host/host'
 import { TranscriptRetention, visitTranscripts } from '../src/transcript-leftovers.ts'
-import { TranscriptFreeFloor, TranscriptLockWait, awaitLock, convertTranscript, holdTranscript, transcriptFiles, lockProfile } from '../src/transcript-files.ts'
+import {
+  TranscriptFreeFloor,
+  TranscriptLockWait,
+  awaitLock,
+  convertTranscript,
+  holdTranscript,
+  readerPrefix,
+  staleMarker,
+  transcriptFiles,
+  lockProfile,
+} from '../src/transcript-files.ts'
 
 /** The tests' temporary folder may be a small tmpfs: the free-space floor has a test of its own below. */
 const anyDisk = Effect.provideService(TranscriptFreeFloor, 0)
@@ -292,4 +302,43 @@ it.effect('waits up to 15 s for a lock a live process holds, and a lock freed in
     assert.strictEqual(error.reason._tag, 'AlreadyExists')
     assert.isAtLeast(attempts, 50)
   }).pipe(Effect.provide(NodeServices.layer)),
+)
+
+it.live('a lock whose pid now belongs to a process that started after the lock was written is taken over', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const home = yield* fs.makeTempDirectoryScoped()
+    const profile = path.join(home, 'ai-accounts', 'profiles', 'claude', 'test')
+    yield* fs.makeDirectory(profile, { recursive: true })
+    const lock = path.join(profile, '.notre-retention-lock')
+    yield* fs.makeDirectory(lock)
+    // The pid is alive (this process) but the lock was written in 1970, before this process started: the number was reused.
+    yield* fs.writeFileString(path.join(lock, 'owner'), String(host.pid))
+    yield* fs.utimes(lock, 1000, 1000)
+    const taken = yield* Effect.exit(Effect.scoped(lockProfile(profile)))
+    assert.isTrue(Exit.isSuccess(taken))
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
+)
+
+it.live('a lease this process holds stays held when its mtime is set back, as after a clock jump', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = yield* fs.makeTempDirectoryScoped()
+    const profile = path.join(home, 'ai-accounts', 'profiles', 'claude', 'test')
+    yield* fs.makeDirectory(profile, { recursive: true })
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* holdTranscript(home, profile, [])
+        const [name] = (yield* fs.readDirectory(profile)).filter(entry => entry.startsWith(readerPrefix))
+        if (!name) return assert.fail('missing lease')
+        const lease = path.join(profile, name)
+        // The server's own pid, written 1970: a clock set forward makes the process look younger than its lease.
+        yield* fs.utimes(lease, 1000, 1000)
+        assert.isFalse(yield* staleMarker(lease))
+      }),
+    )
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
 )
