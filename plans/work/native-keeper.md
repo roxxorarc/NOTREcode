@@ -15,7 +15,7 @@ stays the default until a week of use without trouble.
 `REJECTED` (owner, 2026-12-26: "Drop the Rust version."): a second version in Rust. It was a proof with the same answers,
 memory and speed, and never landed. Nothing here waits for it: every open item below is about the Blood one, which stays.
 
-- [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback ^nk4bdprt
+- [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback Proof: `plugins/agent-runtimes/src/builtin.ts:160` (`keeperProgram`), `native/helper.blood`. ^nk4bdprt
 - [x] First run of this version on a Mac: one, on a fleet host, under the conditions below ^nkmacrvn
 - [ ] Use it for a week on one installation, then decide the default: on the owner's Mac since 2026-12-25 22:55, so not before 2027-01-01 22:55 ^nkweek7d
 - [ ] Ship it in our releases: a way to run the compiler in CI, Linux arm64 and Intel Mac builds, signing on macOS, and the license of the runtime Blood links in ^nksh2p5r
@@ -198,7 +198,7 @@ server, not in it.
 
 - [ ] Make the disk scan several times faster in TypeScript: read each folder synchronously in a process or worker of its own instead of one Effect per file; same answer on a tree with shared files, and measure a Mac ^dsk5cnfs
 - [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs
-- [x] The native keeper writes the `Opened` entry (its token) before the first line of its spool, so a text recovered from a dead native session is stored once ^nkpn4t7x
+- [x] The native keeper writes the `Opened` entry (its token) before the first line of its spool, so a text recovered from a dead native session is stored once Proof: `plugins/agent-runtimes/src/keeper/line-log.ts`, the token line first. ^nkpn4t7x
 - [x] The native keeper says on the thread when its disk refuses the log (`src/keeper/log-notice.ts`), and stays while lines no server has are unwritten ^nkfd7rmq
 - [x] The native keeper puts a log back that somebody removed while the session runs, never over another session's, and removes its own before its record goes ^nkrm5vgd
 - [ ] The native keeper goes on right after somebody cut its log short; the built-in one writes the lost lines again from memory. It does not write the starts of its readers again either, which a cleanup needs. Nothing cuts a log today; start it before the native keeper becomes the default ^nkct8fsh
