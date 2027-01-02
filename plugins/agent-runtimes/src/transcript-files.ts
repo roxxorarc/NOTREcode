@@ -341,8 +341,17 @@ export const holdTranscript = Effect.fn('transcript hold')(function* (home: stri
   yield* Effect.acquireRelease(
     Effect.scoped(
       Effect.gen(function* () {
-        yield* awaitLock(lockProfile(profile)).pipe(
-          Effect.tapError(error => (isLockHeld(error) ? logLockHolder(profile) : Effect.void)),
+        // The acquire step is uninterruptible, so the wait for a held lock is opened up here: a Stop during the wait ends it at
+        // once. The lock itself and the lease below stay protected, and an interrupted wait holds neither.
+        // The holder is named once, at the first held attempt, so the log says the turn waits before it waits.
+        let named = false
+        const nameHolder = Effect.suspend(() => {
+          if (named) return Effect.void
+          named = true
+          return logLockHolder(profile)
+        })
+        yield* awaitLock(lockProfile(profile).pipe(Effect.tapError(error => (isLockHeld(error) ? nameHolder : Effect.void)))).pipe(
+          Effect.interruptible,
           Effect.mapError(error =>
             isLockHeld(error)
               ? new TranscriptUnavailable({

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { Effect, Exit, Fiber, FileSystem, Path } from 'effect'
+import { Deferred, Duration, Effect, Exit, Fiber, FileSystem, Logger, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { Host } from '@notrecode/host/host'
 import { TranscriptRetention, visitTranscripts } from '../src/transcript-leftovers.ts'
@@ -341,4 +341,36 @@ it.live('a lease this process holds stays held when its mtime is set back, as af
       }),
     )
   }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
+)
+
+it.live('an interrupt ends a wait for a lock a live process holds at once, and leaves no lease behind', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const home = yield* fs.makeTempDirectoryScoped()
+    const profile = path.join(home, 'ai-accounts', 'profiles', 'claude', 'test')
+    yield* fs.makeDirectory(profile, { recursive: true })
+    const lock = path.join(profile, '.notre-retention-lock')
+    yield* fs.makeDirectory(lock)
+    yield* fs.writeFileString(path.join(lock, 'owner'), String(host.pid))
+    // The turn logs that it waits for the lock before it waits: the interrupt comes after that, never before the wait starts.
+    const waitingNow = yield* Deferred.make<void>()
+    const logger = Logger.make<unknown, void>(options => {
+      if (String(options.message).includes('held by a live process')) Deferred.doneUnsafe(waitingNow, Effect.void)
+    })
+    // The lock is held by this live process, so the turn waits a minute for it; the interrupt must not wait that minute out.
+    const waiting = yield* Effect.forkChild(
+      Effect.scoped(holdTranscript(home, profile, [])).pipe(
+        Effect.provideService(TranscriptLockWait, Duration.minutes(1)),
+        anyDisk,
+        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+      ),
+    )
+    yield* Deferred.await(waitingNow)
+    yield* Fiber.interrupt(waiting)
+    const leases = (yield* fs.readDirectory(profile)).filter(entry => entry.startsWith(readerPrefix))
+    assert.deepStrictEqual(leases, [])
+    assert.isTrue(yield* fs.exists(lock))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 )
