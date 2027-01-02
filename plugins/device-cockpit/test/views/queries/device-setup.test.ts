@@ -49,7 +49,7 @@ describe('device setup queries', () => {
       const failed = yield* Effect.flip(installDeviceTool('agent').pipe(Effect.provide(kernel.layer)))
       expect(failed).toBeInstanceOf(DeviceToolSetupFailed)
       expect(failed).toMatchObject({ tool: 'agent', code: 'wrong-checksum' })
-      expect(failed.hint).toContain('try again')
+      expect(failed.hint).toContain('retry')
     }),
   )
 
