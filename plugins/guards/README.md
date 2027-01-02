@@ -13,7 +13,7 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 | `guards.revise`  | mutation | Appends the next revision when `expectedRevision` is the latest; old revisions stay readable.       |
 | `guards.get`     | query    | One guard, latest or at `revision`.                                                                 |
 | `guards.list`    | query    | Every guard at its latest revision.                                                                 |
-| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`.               |
+| `guards.eval`    | query    | Runs the reads and holds the clauses: `met`, `unmet` with the residual, or `unknown`. **Proven 2027-01-02** by `plugins/guards/test/guards.test.ts` ("an unfinished read is unknown, never met; a violation it did see is still unmet")               |
 | `guards.review`  | query    | The clauses in words, open fields, the verdict, per-clause hits, two passing items, the boundary.   |
 | `guards.approve` | mutation | Owner only: approves the commands and URLs a revision reads, keyed by their argv and URL.           |
 | `guards.consult` | query    | For `decide.ask`: the verdict, whether the revision is trusted, and the judge's remembered answer.  |

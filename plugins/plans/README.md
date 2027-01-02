@@ -79,7 +79,7 @@ previous run landed it, a person fixed it by hand) pays a model turn to learn no
 and **no declared `run` actions** (the passing check is the proof that work happened; repeating it would double a side
 effect). The probe is journaled (`step:<key>:probe-<n>`) whether it passes or fails, so the journal says why a round was
 needed. Off by default, and only a `Checks` or `Guard` step may ask for it: a judge needs the round's evidence, a person or an event
-is a wait. A `Guard` step passes only on `met`: `unknown` runs the round like `unmet`, never passes on a guess, and a
+is a wait. **Proven 2027-01-02** by `plugins/plans/test/probe.test.ts` ("the same step without the field spends the round: the probe is what makes the difference", "refuses `probe: \"first\"` on a Judge step, naming the reason before anything spends") A `Guard` step passes only on `met`: `unknown` runs the round like `unmet`, never passes on a guess, and a
 guard id that does not exist is refused at `plans.start`. Measured plan: [plans/32 §5](../../plans/32-plans-as-steps.md).
 
 Three plans to copy and adapt live in [examples/](examples/): a dependency upgrade, a fix-and-ship and a release.

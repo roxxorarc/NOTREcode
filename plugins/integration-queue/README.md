@@ -507,7 +507,7 @@ verdict=waived|refused                the gate's answer for the shard
 
 Exit 0 when nothing refuses, 1 when a test refuses, 64 for a call it cannot read. The retry command itself stays in the
 gate shell (the lead wires it): a different configuration can mask a failure, so the rerun repeats the failed command,
-environment, seed and order, and a red lint, typecheck, fmt, regen, map or generated diff is never rerun at all.
+environment, seed and order, and a red lint, typecheck, fmt, regen, map or generated diff is never rerun at all. **Proven 2027-01-02** by `plugins/integration-queue/test/lander-triage.test.ts` ("skips the rerun for the first red static step a repair cannot clear, and not for a step the host killed"), the `triage-skip` line below
 
 A signature is the test id plus the first assertion normalized (durations, counts, ids, timestamps and line numbers
 folded away) plus the repo-relative frames plus the platform, hashed with `ContentHash.short`. A changed assertion, a

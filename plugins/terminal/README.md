@@ -103,7 +103,7 @@ invalidates an earlier result, even during a check. At the `newShellMs` deadline
 whether to send the code.
 
 **Open in <app> on <machine>** names the server because a forwarded port can look local. The menu hides this row
-when the server has no machine name or the connection is remote or unknown.
+when the server has no machine name or the connection is remote or unknown. **Proven 2027-01-02** by `plugins/terminal/test/open-app.test.ts` ("hides the app on another device or before the page knows its location", "names the destination on a local connection, including a tunnel that looks local")
 The action opens the thread's workspace folder in the desktop terminal this machine
 has, as data in `src/apps.ts`: Ghostty, iTerm2 and Terminal, in that order, the first found unless `app` names another.
 All three are started the same way, `/usr/bin/open -a <the bundle found> <folder>`: each declares the folder document type

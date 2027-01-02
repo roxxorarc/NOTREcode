@@ -204,7 +204,7 @@ for the thread the page acts on, the last one in front, and for none while there
    mark (`processes.mark`, rewritten after each write) moved, and every 30 s in any case; a supervisor that was killed
    moves nothing. Starts, stops, exits and restarts are seen at the next look, within 2 s.
 8. **Windows is untested.** Process groups, `/bin/sh` and detached spawns are POSIX behavior; the code compiles
-   everywhere but only macOS/Linux are exercised.
+   everywhere but only macOS/Linux are exercised. **Duplicate of m5cwyxqp 2027-01-02** (plans/17 P1)
 9. **A placed process carries less than a local one.** `processes.start { placement }` runs it under the worker's
    own supervisor (`plugins/fleet/src/remote-processes.ts`), but `processes.input`/`resize` do not reach it, the spawn
    limits are not applied to it, `processes.follow` polls the worker every 250 ms and does not strip escapes, and which

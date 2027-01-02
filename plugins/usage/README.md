@@ -47,7 +47,7 @@ Settings, under `usage.cacheAlert`:
 - `notre config set usage.cacheAlert.enabled false` stops the hourly look; `usage.cacheFalls` still answers.
 - `notre config set usage.cacheAlert.dropPoints 3` sets how many points below the usual a hit must fall (0.1 to 50).
 - `notre config set usage.cacheAlert.minCalls 1000` sets how many model calls a day needs before its hit counts.
-- `notre config set usage.cacheAlert.expired true` also warns when much text was paid for again because its cache had expired. Off by default until it has been checked on more days.
+- `notre config set usage.cacheAlert.expired true` also warns when much text was paid for again because its cache had expired. Off by default until it has been checked on more days. **Proven 2027-01-02** by `plugins/usage/test/usage-cache-expired.test.ts` ("with the switch off the pass says nothing, and an open entry of the problem is closed on the next look")
 - `notre config set usage.cacheAlert.expiredFactor 3` sets how many times the usual expired text a day must be to rise (1.1 to 100).
 - `notre config set usage.cacheAlert.expiredTokens 10000000` sets how many expired tokens a day must also exceed to rise (1 to 1,000,000,000).
 

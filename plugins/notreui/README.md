@@ -28,7 +28,7 @@ string `--\>` reads as `-->`, and Copy program writes it that way.
 
 One statement per line, `name = expression`; `root` is the card. Names resolve lazily, so order does not matter. A
 line that does not parse, an unknown name or a cycle is left out and listed under the card (`2 lines left out`, each
-with its line number and why); the rest still draws. A program that draws nothing shows its code.
+with its line number and why); the rest still draws. **Proven 2027-01-02** by `plugins/notreui/test/card.effect.test.ts` ("draws a program through the catalog, with the lines it left out folded") and `plugins/notreui/test/lang.test.ts` ("reports cycles on every line involved and leaves those names out") A program that draws nothing shows its code.
 
 While the comment still streams, the card fills in where it stands: the statement being written is cut back to its last
 whole value (`src/lang/open-statement.ts`), so a table grows row by row and a chart point by point, over a "Building

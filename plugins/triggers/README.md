@@ -286,7 +286,7 @@ does not verify a live GitHub account either.
    poller. Listening is off by default; it ran against real GitHub in one try (gh 2.108.0, 28 Dec 2026: event lines for
    a commit, a pull request comment and a close; a look found a commit made during a 20 s cut); reviews, checks, merge
    conflicts as events, a comment by someone else, a longer cut and the 24 h expiry are untried
-   ([plans/17 TR3](../../plans/17-verification-debt.md)).
+   ([plans/17 TR3](../../plans/17-verification-debt.md)). **Duplicate of s4a5p1se 2027-01-02**: plans/17 TR3 is where that check lives
 5. The web thread has no wake menu since the DSH-parity composer (2026-12-02): wakes go through the CLI, MCP or an agent until the thread's reminders part lands.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).

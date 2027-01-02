@@ -199,7 +199,7 @@ recorded and nothing errors.
 
 A browser or an installed PWA subscribes to its owner's notifications, and the server sends to it with the encryption of
 RFC 8291 (`aes128gcm`) and the VAPID authorization of RFC 8292 — on `effect/crypto` and `effect/http`, so the same code runs
-on Node, workerd and a browser. Off by default: nothing can be sent until a key pair exists.
+on Node, workerd and a browser. Off by default: nothing can be sent until a key pair exists. **Duplicate of 4b00gaxj 2027-01-02**: the encryption and VAPID half is proven by `plugins/inbox/test/web-push-crypto.test.ts`; a browser's or installed phone's real delivery is that row (plans/17 WP1)
 
 ```sh
 # One P-256 key pair, exported as its private JWK. Keep the JSON in a secret, never in config.json.

@@ -50,7 +50,7 @@ they answer it.
 supervisor (`supervisor`) and each process it records with its thread (`supervised`), this installation's session helpers
 (`helper`), fleet workers (`worker`), other `notre` titles (`notre`), and, anywhere under the first four, harness CLIs (`harness`: claude, codex, opencode) and test runners
 (`test`: vitest, playwright, jest). A plain child of the server is `child`. Everything else is the person's own and has no
-owner. A harness CLI's thread is unknown (null) until the runtime that starts it records one, and between two turns.
+owner. A harness CLI's thread is unknown (null) until the runtime that starts it records one, and between two turns. **Proven 2027-01-02** by `plugins/host-monitor/test/attribute.test.ts` ("names the thread of a harness CLI its runtime recorded, down its tree")
 
 A session helper keeps an agent CLI alive across server restarts, so after one its parent is no longer the server: its title
 names its home, and that says whose it is. Another installation's helper, a terminal UI or a REPL share the row
