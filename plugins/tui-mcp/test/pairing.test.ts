@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation, type Participant } from '@notrecode/kernel/invocation'
 import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
@@ -9,6 +10,8 @@ import { TestClock } from 'effect/testing'
 import { tuiCallOp, tuiOffersOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'
 import { Policies } from '../src/policy.ts'
 import { makeTuiMcpPlugin } from '../src/plugin.ts'
+import { notifyPublish, type NotificationEvent } from '@notrecode/runtime-contracts/notifications'
+import { personGateFullAccess } from '@notrecode/runtime-contracts/person-only'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -38,6 +41,28 @@ const makeKernelWithDecisions = (options: Parameters<typeof makeTuiMcpPlugin>[0]
 
 /** A kernel with only this plugin: pairing needs nothing else. */
 const makeKernel = (options: Parameters<typeof makeTuiMcpPlugin>[0] = {}) => makeBareKernel([makeTuiMcpPlugin(options)])
+
+/** The approval plugin's answer and the notices kept: the agents of `owner` in full access, and no others. */
+const fullAccessFor = (owners: ReadonlyArray<string>, notices: Array<NotificationEvent>) =>
+  definePlugin({
+    id: 'stand-in-owner',
+    version: '1.0.0',
+    operations: [personGateFullAccess, notifyPublish],
+    setup: Effect.succeed([
+      contribute(personGateFullAccess).impl({
+        name: 'fixed',
+        run: () => Effect.map(CurrentInvocation, ({ participant }) => participant.kind === 'agent' && owners.includes(participant.onBehalfOf?.id ?? '')),
+      }),
+      contribute(notifyPublish).impl({
+        name: 'keep',
+        run: event =>
+          Effect.sync(() => {
+            notices.push(event)
+            return { _tag: 'Accepted' as const }
+          }),
+      }),
+    ]),
+  })
 
 type Authority = { readonly owner: boolean; readonly participant: Participant; readonly scope: Record<string, string>; readonly grant: ReadonlySet<string> }
 
@@ -118,6 +143,77 @@ describe('tui.pair', () => {
       // The same for a person-shaped invocation that runs an agent's turn.
       const delegated = yield* Effect.flip(pair(kernel, { _tag: 'Open' }, person('agent:default', owner)))
       assert.include(delegated.message, 'Only a person’s own terminal pairs')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('opens the owner’s own agent in full access a pairing, and tells the owner; another person’s agent is still refused', () =>
+    Effect.gen(function* () {
+      const notices: Array<NotificationEvent> = []
+      const kernel = yield* makeBareKernel([makeTuiMcpPlugin(), fullAccessFor([owner.id], notices)])
+      const working = (onBehalfOf: Participant): Invocation => ({
+        participant: { id: 'agent:default', kind: 'agent', onBehalfOf },
+        scope: {},
+        correlationId: 'corr-full-access',
+      })
+
+      const opened = yield* pair(kernel, { _tag: 'Open' }, working(owner))
+      assert.strictEqual(opened._tag, 'Opened')
+      assert.lengthOf(notices, 1)
+      assert.include(notices[0]?.body ?? '', 'open the terminal pairing in your own terminal')
+
+      const refused = yield* Effect.flip(pair(kernel, { _tag: 'Open' }, working({ id: 'bob', kind: 'human' })))
+      assert.include(refused.message, 'Only a person’s own terminal pairs')
+      assert.lengthOf(notices, 1, 'a refused opening tells nobody')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('leaves a pairing with whoever opened it when a second one opens', () =>
+    Effect.gen(function* () {
+      const notices: Array<NotificationEvent> = []
+      const kernel = yield* makeBareKernel([makeTuiMcpPlugin(), fullAccessFor([owner.id], notices)])
+      const agentInvocation: Invocation = {
+        participant: { id: 'agent:default', kind: 'agent', onBehalfOf: owner },
+        scope: {},
+        correlationId: 'corr-full-access-no-session',
+      }
+      const mine = yield* pair(kernel, { _tag: 'Open' }, person())
+      if (mine._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const agents = yield* pair(kernel, { _tag: 'Open' }, agentInvocation)
+      assert.strictEqual(agents._tag, 'Opened')
+
+      const closed = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: mine.pairing }, agentInvocation))
+      assert.include(closed.message, 'different terminal connection')
+      const claimed = yield* Effect.flip(pair(kernel, { _tag: 'Claim', pairing: mine.pairing, ticket: WallClock.randomId() }, agentInvocation))
+      assert.include(claimed.message, 'different terminal connection')
+
+      yield* pair(kernel, { _tag: 'Close', pairing: mine.pairing }, person())
+      assert.lengthOf(notices, 1, 'only the agent’s own opening is told')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('closes and claims a pairing for the participant that opened it', () =>
+    Effect.gen(function* () {
+      const notices: Array<NotificationEvent> = []
+      const kernel = yield* makeBareKernel([makeTuiMcpPlugin(), fullAccessFor([owner.id, 'bob'], notices)])
+      const ownersAgent: Invocation = {
+        participant: { id: 'agent:default', kind: 'agent', onBehalfOf: owner },
+        scope: {},
+        correlationId: 'corr-owners-agent',
+      }
+      const otherAgent: Invocation = {
+        participant: { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'bob', kind: 'human' } },
+        scope: {},
+        correlationId: 'corr-other-agent',
+      }
+      const opened = yield* pair(kernel, { _tag: 'Open' }, ownersAgent)
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+
+      const closed = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: opened.pairing }, otherAgent))
+      assert.include(closed.message, 'different terminal connection')
+      const claimed = yield* Effect.flip(pair(kernel, { _tag: 'Claim', pairing: opened.pairing, ticket: WallClock.randomId() }, otherAgent))
+      assert.include(claimed.message, 'different terminal connection')
+
+      yield* pair(kernel, { _tag: 'Close', pairing: opened.pairing }, ownersAgent)
     }).pipe(Effect.scoped),
   )
 

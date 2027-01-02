@@ -5,6 +5,7 @@ import { Clock, Effect, Schema, Stream } from 'effect'
 import type { TuiAnswer, TuiCallOp, TuiDispatch, TuiOffersOp, TuiPairOp, TuiToolsOp } from './contracts.ts'
 import { TuiUnavailable, tuiCallOp, tuiOffersOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
 import { Policies } from './policy.ts'
+import { PersonGate, type PersonGateStep } from '@notrecode/runtime-contracts/person-only'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -69,7 +70,7 @@ const caller = Effect.fn('tui-mcp caller')(function* (operation: string): Effect
   const session = yield* CallerSession
   const invocation = yield* CurrentInvocation
   if (session === undefined) {
-    if (!Participants.actsAsPerson(invocation.participant))
+    if (!Participants.actsAsPerson(invocation.participant) && (yield* PersonGate.decides) !== 'full-access')
       return yield* unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.')
     return { session: undefined, authority: { participant: invocation.participant, scope: invocation.scope, owner: true, grant: undefined } }
   }
@@ -82,17 +83,28 @@ const caller = Effect.fn('tui-mcp caller')(function* (operation: string): Effect
   return { session, authority }
 })
 
-/** The person's own terminal: a human principal, never an agent speaking for one. */
-const openable = (who: Caller) =>
-  Participants.actsAsPerson(who.authority.participant)
-    ? Effect.void
-    : Effect.fail(unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.'))
+/**
+ * The person's own terminal: a human principal, never an agent speaking for one. The owner's own agent in full access may
+ * open one too, and the owner is told of it (`PersonGate`).
+ */
+const openable = Effect.fn('tui-mcp openable')(function* (who: Caller) {
+  if (Participants.actsAsPerson(who.authority.participant) || (yield* PersonGate.decides) === 'full-access') return
+  return yield* unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.')
+})
+
+/** Opening a pairing as the owner's own agent in full access: a terminal now answers for it until it is closed or expires. */
+const openStep: PersonGateStep = {
+  operation: tuiPairOp.id,
+  step: 'open the terminal pairing in your own terminal',
+  undo: 'close the pairing from the terminal, or let it expire on its own',
+}
 
 /** The same connection: the very session object, or the same transport source and connection when a transport has both. */
 const sameConnection = (terminal: Terminal, who: Caller): boolean => {
   const left = terminal.session
   const right = who.session
-  if (left === undefined || right === undefined) return left === right
+  // With no session on either side, the connection is the participant that opened it.
+  if (left === undefined || right === undefined) return left === right && sameParticipant(terminal.authority.participant, who.authority.participant)
   return left === right || (left.source === right.source && left.connection === right.connection)
 }
 
@@ -175,6 +187,8 @@ export const makeTuiChannel = () => {
           authority: who.authority,
           relay: makeRelay(),
         })
+        yield* PersonGate.tell(openStep)
+
         return { _tag: 'Opened', pairing: id, expiresAt: now + ttlMillis, participant: who.authority.participant.id }
       }
       const terminal = yield* lookup(input.pairing)
