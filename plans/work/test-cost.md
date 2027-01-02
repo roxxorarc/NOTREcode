@@ -251,6 +251,7 @@ From the owner's ask at the top of this plan. Each file was red once on eve (loa
 
 - [ ] Two `plugins/agent-loop` screen tests wait for the state they check: `timeline-notices.test.ts` takes its 80x24 frame before the status bar shows the pair lease, and `questions-instances.effect.test.ts` accepts any row in the pinned panel while it still lists every thread; both causes are read from the code, so reproduce each red first ^cakwa863
 - [x] `packages/runtime/test/notification-kinds-registered.test.ts` loads the plugin entries before its first case, outside the 10 s limit. Run alone on two fleet hosts, 2027-01-02: its longest case took 0.7 to 1.8 s with the load inside and 0.3 s without (runs 24701b4fc4c10d65 and 8dc18934e3f715ba, three each). The time-out itself was not reproduced ^pzv6mxrr
+- [ ] `plugins/delegation/test/spent-children.system.test.ts` loses a queued message for a spent child (the send starts no turn, its row turns failed), so "go on with the next program one after another" can end on its 20 s ceiling. Red and green on the same trees (b49a14690f052aaa, cc7b523d2189440b); the fix is `plugins/agent-loop/src/queue.ts`, where `refused` marks it failed but `runPosted` treats `NothingToRun` as a wait, so it starts with a row that owns that plugin ^spntch1d
 
 ## Measurements still to take
 
