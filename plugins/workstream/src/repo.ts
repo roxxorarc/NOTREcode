@@ -1,6 +1,6 @@
 import { GitRemote } from '@notrecode/runtime-contracts/git-remote'
 import { JjState } from '@notrecode/runtime-contracts/jj-state'
-import { Cause, type Duration, Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
+import { type Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WorkstreamFailure } from './contracts.ts'
 import type { LandedRevision } from './recap.ts'
@@ -168,7 +168,7 @@ const workingFiles = Effect.fn('workstream working files read')(
     Effect.mapError(effect, error => new WorkstreamFailure({ message: `the work files could not be read: ${error.message}`, hint: hintFor(input.root) })),
 )
 
-/** How long a read of main's work files may take before this checkout's own files answer instead: jj waits on a lock behind every command. */
+/** How long a lookup of an id may take at main before this checkout's own files answer instead: jj waits on a lock behind every command. */
 const trunkReadLimit: Duration.Input = '3 seconds'
 
 /**
@@ -182,43 +182,43 @@ const landedMain = Effect.fn('workstream landed main read')(function* (input: { 
 })
 
 /**
- * The work files a board stages from: the markdown under `roots` at `trunk()`, the newest landed main, in one jj process
- * for the whole set, so a checkout behind main does not show the lines of a plan main deleted. This checkout's own files
- * answer instead when the repository has no main (no remote, or no jj), and when main does not answer within
- * `trunkReadLimit`; `error` then says so and names what to run, so a stale answer is never a silent one.
+ * The work files at main: the markdown under `roots` at `trunk()`, the newest landed main, in one jj process for the whole
+ * set, so a checkout behind main does not show the lines of a plan main deleted. `null` when the repository has no landed
+ * main to read (no remote: jj answers the root commit).
  */
-const boardFiles = Effect.fn('workstream board files read')(function* (input: {
+const trunkWorkFiles = Effect.fn('workstream trunk work files read')(function* (input: {
   readonly root: string
-  readonly jj: boolean
   readonly roots: ReadonlyArray<string>
   readonly unmoved: UnmovedJj
 }) {
-  /** One answer, with the copy it came from on the span: a trace says which one answered. */
-  const answered = (source: 'trunk' | 'checkout', files: ReadonlyArray<{ readonly path: string; readonly text: string }>, error: string | null) =>
-    Effect.map(Effect.annotateCurrentSpan({ source, files: files.length }), () => ({ source, files, error }) as const)
-  const here = () => workingFiles({ root: input.root, roots: input.roots })
-  if (!input.jj) return yield* answered('checkout', yield* here(), null)
-  const read = Effect.gen(function* () {
-    const landed = yield* landedMain({ root: input.root, unmoved: input.unmoved })
+  const landed = yield* landedMain({ root: input.root, unmoved: input.unmoved })
+  if (landed === '') return null
+  const files = yield* trunkFiles({ root: input.root, roots: input.roots, unmoved: input.unmoved })
+  yield* Effect.annotateCurrentSpan({ source: 'trunk', files: files.length })
 
-    return landed === '' ? null : yield* trunkFiles({ root: input.root, roots: input.roots, unmoved: input.unmoved })
-  })
-  const attempt = yield* Effect.timeoutOption(Effect.exit(read), trunkReadLimit)
-  if (Option.isNone(attempt))
-    return yield* answered(
-      'checkout',
-      yield* here(),
-      `the work files were not read at main in ${trunkReadLimit}, so these rows are this checkout's own: run \`jj status\` in ${input.root} to see whether another command holds the repository`,
-    )
-  const settled = attempt.value
-  if (Exit.isSuccess(settled)) return settled.value === null ? yield* answered('checkout', yield* here(), null) : yield* answered('trunk', settled.value, null)
-  const why = Option.match(Cause.findErrorOption(settled.cause), { onNone: () => 'jj gave no reason', onSome: failure => failure.message })
+  return files
+})
 
-  return yield* answered(
-    'checkout',
-    yield* here(),
-    `the work files were not read at main (${why}), so these rows are this checkout's own: run \`jj git fetch\` in ${input.root} and read the board again`,
-  )
+/** What a board stages its rows from: the work files, and which copy answered. */
+export interface BoardFiles {
+  readonly source: 'trunk' | 'checkout'
+  readonly files: ReadonlyArray<{ readonly path: string; readonly text: string }>
+  readonly error: string | null
+}
+
+/**
+ * This checkout's own work files: the rows a board shows when the repository has no main, has none to read, or main has
+ * not answered yet. `error` says why main's copy is not the one answering, so a stale answer is never a silent one.
+ */
+const checkoutWorkFiles = Effect.fn('workstream checkout work files read')(function* (input: {
+  readonly root: string
+  readonly roots: ReadonlyArray<string>
+  readonly error: string | null
+}) {
+  const files = yield* workingFiles({ root: input.root, roots: input.roots })
+  yield* Effect.annotateCurrentSpan({ source: 'checkout', files: files.length })
+
+  return { source: 'checkout' as const, files, error: input.error }
 })
 
 const revisionsOf = (output: string, window: ReadonlySet<string>): ReadonlyArray<LandedRevision> =>
@@ -616,7 +616,8 @@ export const WorkstreamRepo = {
   workspaceBookmarks,
   filesAt,
   trunkFiles,
-  boardFiles,
+  trunkWorkFiles,
+  checkoutWorkFiles,
   trunkReadLimit,
   workingFiles,
   history,

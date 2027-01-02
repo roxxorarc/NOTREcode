@@ -7,9 +7,10 @@ export interface BoardSourceInput {
   readonly since: number
   readonly changelog: boolean
   /**
-   * Each history counts its own refreshes. Only a read after a wait carries these marks, so initial reads stay shared.
+   * Each held read counts its own refreshes: the commits, the work files at main and the bookmarks. Only a read after a
+   * wait carries these marks, so initial reads stay shared.
    */
-  readonly asked?: { readonly commits: number; readonly bookmarks: number } | undefined
+  readonly asked?: { readonly commits: number; readonly bookmarks: number; readonly files: number } | undefined
   /** The commits the linked threads landed, read with the requests' own: they prove a built request with no commit named. */
   readonly landed?: ReadonlyArray<string> | undefined
 }

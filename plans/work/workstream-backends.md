@@ -326,3 +326,4 @@ unwanted flood in practice, and that the custom domain leaves the zone's wildcar
 ## Left by the board sort of 2 Jan 2027
 
 - [x] The board reads plan files from the project's working copy (`workingFiles` in `plugins/workstream/src/repo.ts`): a checkout behind main still shows the lines of a plan main deleted. Read them at `trunk()`, the newest landed main, as `landed` does; the working copy only without one. Size M: a read at a revision, a test with a deleted plan, a hint when it is missing (orchestrator) Proof: plugins/workstream/test/board-trunk.test.ts. ^brdtrnk5
+- [x] The board's read of main's work files is held and answers within the first-read wait; proof: packages/runtime/test/reads-without-programs.test.ts and plugins/workstream/test/board-trunk.test.ts ^brdfast1

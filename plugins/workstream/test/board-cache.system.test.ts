@@ -375,8 +375,9 @@ describe('the board reads its trunk revisions incrementally', () => {
     60_000,
   )
 
-  // Live clock, as the test below: the board waits `trunkReadLimit` for a main that answers nothing, and a clock that never
-  // advances would hold that wait forever instead of seeing the checkout's own files answer after it.
+  // Live clock, as the test below: the board waits its first-read deadline (`firstReadWaitMs`) for a main that answers
+  // nothing, and a clock that never advances would hold that wait forever instead of seeing the checkout's own files
+  // answer after it.
   it.live(
     'after a restart the board answers from its kept rows at once while jj is silent, and a plan edit shows',
     () =>

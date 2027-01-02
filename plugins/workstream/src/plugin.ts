@@ -89,7 +89,7 @@ import { askRowsOf } from './question-rows.ts'
 import { ItemWaits } from './waiting-questions.ts'
 import { WorkstreamStale } from './stale.ts'
 import { WorkstreamRecap } from './recap.ts'
-import { WorkstreamRepo } from './repo.ts'
+import { type BoardFiles, WorkstreamRepo } from './repo.ts'
 import { makeBoardCacheStore, readCachedBoardRevisions } from './board-cache.ts'
 import { makeLinkStore, migrations } from './store.ts'
 import { askChip, askCodeChip, askIdChip, threadWorkChip, threadWorkEntries, workLauncher, workOpenCommand, workPanel } from './ui-metadata.ts'
@@ -789,6 +789,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const historyScope = yield* Effect.scope
       const boardHistory = makeBoardHistory<HeldCommits, unknown, never>({ scope: historyScope, atMost: keptBoardReads })
       const bookmarksHistory = makeBoardHistory<ReadonlyMap<string, string | null>, unknown, never>({ scope: historyScope, atMost: keptBoardReads })
+      /** Main's work files, held the same way: `null` is a repository with no landed main to read. */
+      const filesHistory = makeBoardHistory<BoardFiles['files'] | null, unknown, never>({ scope: historyScope, atMost: keptBoardReads })
       // The platform services the repository reads need, and only those: a whole captured context also holds the parent span of the
       // boot that captured it, so every step of a read would hang under that boot instead of under the read that ran it.
       const services = Context.make(ChildProcessSpawner.ChildProcessSpawner, yield* ChildProcessSpawner.ChildProcessSpawner).pipe(
@@ -932,6 +934,46 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             asked,
           )
           .pipe(Effect.map(answer => ({ ...answer, state: answer.state === 'unread' ? ('behind' as const) : answer.state })))
+
+      /** The held key of a repository's work files at main: the repository and its roots. */
+      const filesKey = (root: string) => JSON.stringify([root, roots])
+
+      /**
+       * A project's work files at main, held per repository by `filesHistory`: once main's files are held they answer at once
+       * and the trunk read runs behind them. Nothing held yet answers from this checkout's own files and says so; a call that
+       * wants main waits for it with `filesHistory.settle`, within its own deadline (`readBoard`), and reads again.
+       */
+      const boardFilesAt = (input: { readonly root: string; readonly jj: boolean; readonly asked: number | undefined }) =>
+        Effect.gen(function* () {
+          if (!input.jj) return { ...(yield* WorkstreamRepo.checkoutWorkFiles({ root: input.root, roots, error: null })), mainFiles: 'current' as const }
+          const at = yield* filesHistory.read(
+            {
+              root: input.root,
+              key: filesKey(input.root),
+              covers: { revs: [], paths: [], since: null },
+              cached: Effect.succeed(Option.none()),
+              refresh: () => WorkstreamRepo.trunkWorkFiles({ root: input.root, roots, unmoved }).pipe(Effect.provideContext(services)),
+            },
+            input.asked,
+          )
+          const answer = (files: BoardFiles) => ({ ...files, mainFiles: at.state })
+          const why = at.error === null ? ' yet' : ` (${at.error})`
+
+          return yield* Option.match(at.value, {
+            // Nothing read at main yet: this checkout's own files answer, and `error` says they are not main's.
+            onNone: () =>
+              WorkstreamRepo.checkoutWorkFiles({
+                root: input.root,
+                roots,
+                error: `the work files were not read at main${why}, so these rows are this checkout's own: run \`jj status\` in ${input.root} to see whether another command holds the repository`,
+              }).pipe(Effect.map(answer)),
+            // No landed main to read: this checkout is the only copy there is, and that is no failure.
+            onSome: files =>
+              files === null
+                ? WorkstreamRepo.checkoutWorkFiles({ root: input.root, roots, error: null }).pipe(Effect.map(answer))
+                : Effect.succeed(answer({ source: 'trunk', files, error: null })),
+          })
+        })
 
       /** When the captured asks file was last written, in ms: the only history a backend outside the checkout keeps. */
       const capturedWriteTime = (file: string) =>
@@ -1609,7 +1651,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const loadBoardSource = (input: BoardSourceInput) =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const atMain = yield* WorkstreamRepo.boardFiles({ root: input.root, jj: input.jj, roots, unmoved })
+          const atMain = yield* boardFilesAt({ root: input.root, jj: input.jj, asked: input.asked?.files })
           const sources = [...atMain.files, ...(yield* capturedSources(input.root))]
           const files = workFiles(sources)
           const captured = yield* capturedPath(input.root)
@@ -1644,6 +1686,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             written,
             bookmarks: Option.getOrElse(found.value, () => new Map<string, string | null>()),
             commits: worstCommitsState([held.state, found.state]),
+            mainFiles: atMain.mainFiles,
           }
         }).pipe(
           Effect.provideContext(services),
@@ -1656,6 +1699,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               written: undefined,
               bookmarks: new Map<string, string | null>(),
               commits: 'unread' as const,
+              mainFiles: 'unread' as const,
             }),
           ),
         )
@@ -1823,11 +1867,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             perTarget.set(entry.target, position)
             if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
           }
-          // What is known answers at once. A project whose commits are unknown or behind is waited for, once, within one
-          // deadline for the whole call (a first read waits at most `firstReadWaitMs`; a call with `waitMs` waits that long),
-          // and the call then reads again: a refresh that started after the call asked counts as current.
-          // A wider changelog can refresh commits without touching bookmarks, so these marks can differ.
-          const asked = { commits: boardHistory.mark(), bookmarks: bookmarksHistory.mark() }
+          // What is known answers at once. A project whose commits are not read yet, or whose work files at main were read
+          // before the repository moved, is waited for, once, within one deadline for the whole call (a first read waits at
+          // most `firstReadWaitMs`; a call with `waitMs` waits that long), and the call then reads again: a refresh that
+          // started after the call asked counts as current. A wider changelog can refresh commits without touching
+          // bookmarks, so these marks can differ.
+          const asked = { commits: boardHistory.mark(), bookmarks: bookmarksHistory.mark(), files: filesHistory.mark() }
           const readSources = (askedAt: BoardSourceInput['asked']) =>
             Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog, asked: askedAt, landed: landedIn(each.root) }), {
               concurrency: 4,
@@ -1835,8 +1880,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           let sources = yield* readSources(undefined)
           // A short process (the CLI, which ends after its answer) has no server to finish a refresh: it waits by default.
           const waitMs = input.waitMs ?? ((yield* HostLifetime).submitOnly === true ? shortProcessWaitMs : 0)
-          const deadline = Math.max(sources.some(source => source.commits === 'unread') ? firstReadWaitMs : 0, waitMs)
-          const behindRoots = new Set(sources.filter(source => source.commits !== 'current').map(source => source.root))
+          const deadline = Math.max(sources.some(source => source.commits === 'unread' || source.mainFiles !== 'current') ? firstReadWaitMs : 0, waitMs)
+          const behindRoots = new Set(sources.filter(source => source.commits !== 'current' || source.mainFiles !== 'current').map(source => source.root))
           if (deadline > 0 && behindRoots.size > 0) {
             // Only the projects not current in the first read are waited for; a call with `waitMs` waits for their bookmarks too.
             const projects = unique.filter(each => each.jj && behindRoots.has(each.root))
@@ -1847,9 +1892,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   Effect.all(
                     [
                       boardHistory.settle(commitsKey(each.root, changelog), asked.commits, each.root),
+                      filesHistory.settle(filesKey(each.root), asked.files, each.root),
                       ...(waitMs > 0 ? [bookmarksHistory.settle(each.root, asked.bookmarks, each.root)] : []),
                     ],
-                    { concurrency: 2, discard: true },
+                    { concurrency: 3, discard: true },
                   ),
                 { concurrency: 4, discard: true },
               ),
