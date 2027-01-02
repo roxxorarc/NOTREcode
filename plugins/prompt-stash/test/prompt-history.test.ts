@@ -7,6 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { defaultExposure, exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { personGateFullAccess, personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
@@ -232,6 +233,10 @@ describe('prompt history', () => {
       assert.deepStrictEqual(texts(page), ['mine'])
     }).pipe(Effect.provide(database)),
   )
+
+  it('is exposed to agents and MCP under its own name', () => {
+    assert.include(exposureOf({ expose: [defaultExposure], operations: [promptsHistory] }), 'prompts.history')
+  })
 
   it.effect('still refuses an agent in full access that works for another person', () =>
     Effect.gen(function* () {

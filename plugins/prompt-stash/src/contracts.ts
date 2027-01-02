@@ -146,7 +146,7 @@ const PromptHistoryPage = Schema.Struct({
 export const promptsHistory = defineOperation({
   id: 'prompts.history',
   kind: 'query',
-  exposure: ['ui'],
+  exposure: ['default'],
   // A read, so nothing is told. Full access opens it to the owner's agent too: it reads what the owner wrote, not another person's.
   personOnly: {
     step: 'open the prompt history in the composer, or read a thread with `messages.list`',
