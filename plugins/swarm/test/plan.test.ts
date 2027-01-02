@@ -93,7 +93,7 @@ describe('a swarm packet plan', () => {
 
   it('refuses a glob, a directory and a traversal path', () => {
     assert.include(refusalOfPacket(packet([task('glob', ['src/*.ts'])])).message, 'glob')
-    assert.include(refusalOfPacket(packet([task('dir', ['src/'])])).message, 'directory')
+    assert.include(refusalOfPacket(packet([task('dir', ['src/'])])).message, 'folder')
     assert.include(refusalOfPacket(packet([task('up', ['../x.ts'])])).message, 'traversal')
   })
 
