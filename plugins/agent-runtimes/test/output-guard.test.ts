@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsList, runsRecover } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
+import { ChildProcess } from 'effect/process'
 import { type LargeOutput, OutputGuard } from '../src/output-guard.ts'
 import { makeTracker } from '../src/process.ts'
 import { SessionLines } from '../src/session-lines.ts'
@@ -173,8 +174,11 @@ const optionsOf = (dirs: Scratch, notice: { readonly backgroundOutputNotice?: bo
   runtimeOptions: { backgroundOutputLimitMb: 1, backgroundOutputCheckMs: 25, claudeWakeCheckMs: 50, ...notice },
 })
 
-/** The wake a server left for a command that still runs: this test's own process stands for it. */
-const leaveWake = Effect.fn(function* (dirs: Scratch, threadId: string, output: string) {
+/** A command that runs for as long as the test, in a process group of its own, as the CLI's commands are. */
+const stillRuns = ChildProcess.make('sleep', ['60'], { detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+
+/** The wake a server left for a command that still runs. With no living group the thread is also told that the job ended. */
+const leaveWake = Effect.fn(function* (dirs: Scratch, threadId: string, output: string, group: number) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = path.join(dirs.home, 'agent-runtimes', 'keepers')
@@ -189,7 +193,7 @@ const leaveWake = Effect.fn(function* (dirs: Scratch, threadId: string, output: 
       taskIds: ['task-1'],
       names: ['Print the log'],
       outputs: { 'task-1': output },
-      groups: [process.pid],
+      groups: [group],
       armedPid: 9_999_999,
     }),
   )
@@ -208,7 +212,7 @@ const turnsEnded = (threadId: string, count: number) =>
 const recover = Effect.flatMap(Kernel, kernel => kernel.invoke(runsRecover, {}))
 
 /** A thread whose turn is over, below the thread that delegated to it, with a command that wrote 2 MB still running. */
-const delegated = Effect.fn(function* (dirs: Scratch, output: string) {
+const delegated = Effect.fn(function* (dirs: Scratch, output: string, group: number) {
   const kernel = yield* Kernel
   const fs = yield* FileSystem.FileSystem
   const lead = (yield* kernel.invoke(threadsCreate, { title: 'the lead' })).id
@@ -217,7 +221,7 @@ const delegated = Effect.fn(function* (dirs: Scratch, output: string) {
   yield* kernel.invoke(messagesSend, { thread: worker, parts: [{ _tag: 'Text', text: 'print it' }] })
   yield* kernel.invoke(agentRun, { threadId: worker, agent: 'claude-code', wait: true })
   yield* fs.writeFileString(output, 'secret'.repeat(Math.ceil((2 * mebibyte) / 6)))
-  yield* leaveWake(dirs, worker, output)
+  yield* leaveWake(dirs, worker, output, group)
   yield* recover
 
   return { lead, worker }
@@ -227,12 +231,13 @@ describe('the notice of a large background output', () => {
   live('reaches the thread and the one that delegated to it once, over a restart too, and shows none of the output', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      const command = yield* stillRuns
       const path = yield* Path.Path
       const output = path.join(dirs.home, 'task-1.output')
       const { lead, worker } = yield* session(
         optionsOf(dirs, {}),
         Effect.gen(function* () {
-          const threads = yield* delegated(dirs, output)
+          const threads = yield* delegated(dirs, output, command.pid)
           for (const thread of [threads.worker, threads.lead])
             yield* noticesOf(thread).pipe(
               Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: notices => notices.length > 0 }),
@@ -273,11 +278,12 @@ describe('the notice of a large background output', () => {
   live('is not given with the setting off', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
+      const command = yield* stillRuns
       const path = yield* Path.Path
       yield* session(
         optionsOf(dirs, { backgroundOutputNotice: false }),
         Effect.gen(function* () {
-          const { worker } = yield* delegated(dirs, path.join(dirs.home, 'task-1.output'))
+          const { worker } = yield* delegated(dirs, path.join(dirs.home, 'task-1.output'), command.pid)
           const kernel = yield* Kernel
           yield* kernel.invoke(messagesSend, { thread: worker, parts: [{ _tag: 'Text', text: 'and again' }] })
           yield* kernel.invoke(agentRun, { threadId: worker, agent: 'claude-code', wait: true })
