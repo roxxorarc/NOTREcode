@@ -358,7 +358,7 @@ export const pluginsInstall = defineOperation({
   asksAs: 'installs a plugin',
   exposure: ['admin'],
   description:
-    'Install a plugin from a local folder, a git URL or an npm package into the installation plugin folder, record it in plugins.lock.json, enable it and load it live. Runs only when a person asked.',
+    'Install a plugin from a local folder, a git URL or an npm package into the installation plugin folder, record it in plugins.lock.json, enable it and load it live. Runs only when the person asked.',
   input: InstallInput,
   output: InstallResult,
   error: PluginManagerError,
@@ -370,7 +370,7 @@ export const pluginsUpdate = defineOperation({
   asksAs: 'updates plugins',
   exposure: ['admin'],
   description:
-    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. A git tag that now points at another commit is refused (PluginOperationFailed naming both commits) until `acceptMovedTag: true`; a moved branch updates. Runs only when a person asked.',
+    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. A git tag that now points at another commit is refused (PluginOperationFailed naming both commits) until `acceptMovedTag: true`; a moved branch updates. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     grant: Schema.optionalKey(Schema.Array(GrantToken)),
@@ -398,7 +398,7 @@ export const pluginsSync = defineOperation({
   asksAs: 'installs the locked plugins',
   exposure: ['admin'],
   description:
-    'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when a person asked.',
+    'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.Array(
     Schema.Struct({
@@ -451,7 +451,7 @@ export const pluginsEditStart = defineOperation({
   // A draft changes nothing that runs, so it is served like a read: an agent, the page and the CLI take it without asking.
   exposure: ['default'],
   description:
-    'Copy what a change to a plugin starts from into a draft folder an agent may edit (`files/`): the version of an installed plugin that runs, or the source of a built-in plugin — the package folder this checkout holds when this build runs from one, without the dependencies or the folders a build wrote into, else its own files at the commit this release was built from, fetched and checked against the index that build wrote, the same lookup `plugins.anatomy` answers its `source` folder from, one file whose hash differs or one that does not answer refusing the whole fetch and keeping nothing (offline, a build with no index or a failed fetch refuses with the next step). It says where the draft is and which version it started from; `base` is what it started from: the integrity of the version that runs, the hash of the files a built-in’s package folder held when it was copied, or the commit the release records. It changes nothing that runs and asks no one: only `plugins.edit.apply` puts a draft live. Calling it again on the same folder returns that draft; when the version that runs, or a built-in’s source, changed since, the files you changed are moved beside it (`<draft>.<old base>`, named in `kept`) and the draft is copied again — nothing is deleted. The default folder is `<root>/.notrecode/plugin-drafts/<id>`, where `root` is the folder the calling thread works in (`workspace.root`, a per-thread workspace where one exists) and the server’s own folder only when the thread names none; a caller that is not a person may name the default folder or one inside that root, and any other folder is refused. A plugin this installation does not have is refused with what to do instead. Runs only when a person asked.',
+    'Copy what a change to a plugin starts from into a draft folder an agent may edit (`files/`): the version of an installed plugin that runs, or the source of a built-in plugin — the package folder this checkout holds when this build runs from one, without the dependencies or the folders a build wrote into, else its own files at the commit this release was built from, fetched and checked against the index that build wrote, the same lookup `plugins.anatomy` answers its `source` folder from, one file whose hash differs or one that does not answer refusing the whole fetch and keeping nothing (offline, a build with no index or a failed fetch refuses with the next step). It says where the draft is and which version it started from; `base` is what it started from: the integrity of the version that runs, the hash of the files a built-in’s package folder held when it was copied, or the commit the release records. It changes nothing that runs and asks no one: only `plugins.edit.apply` puts a draft live. Calling it again on the same folder returns that draft; when the version that runs, or a built-in’s source, changed since, the files you changed are moved beside it (`<draft>.<old base>`, named in `kept`) and the draft is copied again — nothing is deleted. The default folder is `<root>/.notrecode/plugin-drafts/<id>`, where `root` is the folder the calling thread works in (`workspace.root`, a per-thread workspace where one exists) and the server’s own folder only when the thread names none; a caller that is not a person may name the default folder or one inside that root, and any other folder is refused. A plugin this installation does not have is refused with what to do instead. Runs only when the person asked.',
   input: Schema.Struct({
     plugin: Schema.NonEmptyString.annotate({ description: 'The id of the installed or built-in plugin to change.' }),
     directory: Schema.optionalKey(
@@ -472,7 +472,7 @@ export const pluginsEditApply = defineOperation({
   // `asksAs` sentence cannot. In full access the owner's own agent takes the step, and `PersonGate.tell` tells them.
   exposure: ['admin'],
   description:
-    "Check a draft and make it the version that runs: the request must be a message a person wrote in that thread, the draft must start from the version that runs, its manifest and permissions must hold (an added permission fails with PluginPermissionsMissing) and its own tests under `test/` must pass; then the draft goes live, make before break, and the change is recorded with the person's words. Outside full access an agent's call puts it to a person first: the card names the plugin and quotes what they wrote, so a message that asked for something else is answered no and nothing changes. In full access the owner's own agent may take this step, and the owner gets a notice naming the plugin, each permission the change adds and the command that undoes it. `grant` is a person's to give: a caller that is not a person and adds a right is refused with PluginPermissionsMissing, naming the page and the command the person runs. A failed load leaves the previous version running. A built-in plugin's draft is copied into this installation's own folder for edited built-ins, named by the hash of the files that passed those checks, and written into its record: nothing reloads, that copy runs from the next start, and `next` names that restart. The draft stays yours to edit, and neither a later edit of it nor a draft started again on another base changes what runs until an apply records another copy. Its copy keeps the built-in's own manifest and rights, so a right or a dependency it adds changes nothing, and the card names them: the agent's call is put to the person as an installed plugin's is, and a `grant` is refused since there is no right to give. Runs only when a person asked.",
+    "Check a draft and make it the version that runs: the request must be a message a person wrote in that thread, the draft must start from the version that runs, its manifest and permissions must hold (an added permission fails with PluginPermissionsMissing) and its own tests under `test/` must pass; then the draft goes live, make before break, and the change is recorded with the person's words. Outside full access an agent's call puts it to a person first: the card names the plugin and quotes what they wrote, so a message that asked for something else is answered no and nothing changes. In full access the owner's own agent may take this step, and the owner gets a notice naming the plugin, each permission the change adds and the command that undoes it. `grant` is a person's to give: a caller that is not a person and adds a right is refused with PluginPermissionsMissing, naming the page and the command the person runs. A failed load leaves the previous version running. A built-in plugin's draft is copied into this installation's own folder for edited built-ins, named by the hash of the files that passed those checks, and written into its record: nothing reloads, that copy runs from the next start, and `next` names that restart. The draft stays yours to edit, and neither a later edit of it nor a draft started again on another base changes what runs until an apply records another copy. Its copy keeps the built-in's own manifest and rights, so a right or a dependency it adds changes nothing, and the card names them: the agent's call is put to the person as an installed plugin's is, and a `grant` is refused since there is no right to give. Runs only when the person asked.",
   input: Schema.Struct({
     plugin: Schema.NonEmptyString.annotate({ description: 'The id of the installed or built-in plugin whose draft to apply.' }),
     directory: Schema.optionalKey(Schema.String.annotate({ description: 'The draft folder `plugins.edit.start` answered; default the one it uses.' })),
@@ -508,7 +508,7 @@ export const pluginsEditUndo = defineOperation({
   asksAs: 'puts a plugin version back',
   exposure: ['admin'],
   description:
-    "Put back a version of an installed plugin this installation changed, from the copy it keeps: the one before this change (default), the author's original, or the numbered change `plugins.edit.apply` answered. It writes that version's lock entry and its shim as one generation and moves no other plugin. An undo is recorded too, so it can be undone. An agent's call asks a person first, every time, unless the installation runs in full access. A built-in plugin keeps one copy and numbers nothing, so its undo drops that entry from the installation's record of edited built-ins: the built-in runs the version notrecode ships from the next start, nothing reloads, `next` names that restart, and a change number is refused. Runs only when a person asked.",
+    "Put back a version of an installed plugin this installation changed, from the copy it keeps: the one before this change (default), the author's original, or the numbered change `plugins.edit.apply` answered. It writes that version's lock entry and its shim as one generation and moves no other plugin. An undo is recorded too, so it can be undone. An agent's call asks a person first, every time, unless the installation runs in full access. A built-in plugin keeps one copy and numbers nothing, so its undo drops that entry from the installation's record of edited built-ins: the built-in runs the version notrecode ships from the next start, nothing reloads, `next` names that restart, and a change number is refused. Runs only when the person asked.",
   input: Schema.Struct({
     plugin: Schema.NonEmptyString.annotate({ description: 'The id of the edited plugin.' }),
     to: Schema.optionalKey(
@@ -663,7 +663,7 @@ export const pluginsEditIntegrate = defineOperation({
   // `asksAs` sentence cannot. In full access the owner's own agent takes the step, and `PersonGate.tell` tells them.
   exposure: ['admin'],
   description:
-    "Put the author's update a person agreed to live: exactly the version `plugins.edit.incoming` read, named by the hash it answered, merged with the change this installation made. Nothing is fetched here and no other version can go live. Refused, each with the step that follows: a hash no read of this plugin stored (the author published another version since, or this one was never read), a merge a file changed in since that read, an author's update the change that runs no longer sits on (another version went live in between), and a merge that leaves the two sides disagreeing on a file. The merge already carries your change across the author's version, so the permissions it asks for beyond what you grant are granted as part of this step, and its manifest is checked before anything moves. It goes live make before break through the same path a draft does, one plugin and one generation, and a failed load leaves the version that runs. It is recorded as a change of the plugin, so `plugins.edit.undo` puts back the version the update came in over. In full access the owner's own agent may take this step, and the owner gets a notice naming the plugin, the version, each new permission and the command that undoes it; in every other mode an agent's call asks a person first. Runs only when a person asked.",
+    "Put the author's update a person agreed to live: exactly the version `plugins.edit.incoming` read, named by the hash it answered, merged with the change this installation made. Nothing is fetched here and no other version can go live. Refused, each with the step that follows: a hash no read of this plugin stored (the author published another version since, or this one was never read), a merge a file changed in since that read, an author's update the change that runs no longer sits on (another version went live in between), and a merge that leaves the two sides disagreeing on a file. The merge already carries your change across the author's version, so the permissions it asks for beyond what you grant are granted as part of this step, and its manifest is checked before anything moves. It goes live make before break through the same path a draft does, one plugin and one generation, and a failed load leaves the version that runs. It is recorded as a change of the plugin, so `plugins.edit.undo` puts back the version the update came in over. In full access the owner's own agent may take this step, and the owner gets a notice naming the plugin, the version, each new permission and the command that undoes it; in every other mode an agent's call asks a person first. Runs only when the person asked.",
   input: Schema.Struct({
     plugin: Schema.NonEmptyString.annotate({ description: 'The id of the installed plugin you changed.' }),
     integrity: Schema.NonEmptyString.annotate({
@@ -702,7 +702,7 @@ export const pluginsRemove = defineOperation({
   asksAs: 'removes a plugin',
   exposure: ['admin'],
   description:
-    'Preview removal of an installed plugin. Confirm to remove files, lock entry and settings. Stored keys are kept unless deleteData is true. Runs only when a person asked.',
+    'Preview removal of an installed plugin. Confirm to remove files, lock entry and settings. Stored keys are kept unless deleteData is true. Runs only when the person asked.',
   input: Schema.Struct({
     id: Schema.String,
     confirm: Schema.optionalKey(ConfirmOptIn).annotate({ description: 'Remove it; without this the call only returns the preview.' }),
@@ -864,7 +864,7 @@ export const pluginsConfigure = defineOperation({
   asksAs: 'changes the settings of a plugin',
   exposure: ['admin'],
   description:
-    "Validate a plugin's config against its Schema, write it to the installation (default) or project config and reload. Invalid config fails with each issue's path. `config: null` restores the defaults. Runs only when a person asked.",
+    "Validate a plugin's config against its Schema, write it to the installation (default) or project config and reload. Invalid config fails with each issue's path. `config: null` restores the defaults. Runs only when the person asked.",
   input: Schema.Struct({ id: Schema.String, config: Schema.NullOr(Schema.Json), ...Scope }),
   output: Schema.Struct({ ...ChangeResult.fields, config: Schema.NullOr(Schema.Json) }),
   error: PluginManagerError,
@@ -1038,7 +1038,7 @@ export const sharingStart = defineOperation({
   asksAs: 'enables sharing',
   exposure: ['admin'],
   description:
-    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds presence and multiplayer. Writes nothing that is already set. Runs only when a person asked.',
+    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds presence and multiplayer. Writes nothing that is already set. Runs only when the person asked.',
   input: Schema.Struct({
     team: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Share with a team: the `team` profile (sign-in, members, invitations, comments, presence, multiplayer) becomes the installation default.',
@@ -1066,7 +1066,7 @@ export const sharingStop = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Switch back to solo (the `minimal` profile): write `sharing: false`, drop the `team` profile default and the plugins a team join enabled, which unloads live what sharing, the team profile and the join enabled; a people plugin the person enabled themselves stays enabled and is listed in `kept`, and threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when a person asked.',
+    'Switch back to solo (the `minimal` profile): write `sharing: false`, drop the `team` profile default and the plugins a team join enabled, which unloads live what sharing, the team profile and the join enabled; a people plugin the person enabled themselves stays enabled and is listed in `kept`, and threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     files: Schema.Array(FileChange),
@@ -1150,7 +1150,7 @@ export const pluginsWhatsNewAck = defineOperation({
   id: 'plugins.whatsNewAck',
   kind: 'mutation',
   description:
-    'Mark installed changes read with `through` set to all and the displayed build, or pass a version to mark only plugin notes through that version, or `seen` with the ids a person saw. Answers what is still unread. Runs only when a person asked.',
+    'Mark installed changes read with `through` set to all and the displayed build, or pass a version to mark only plugin notes through that version, or `seen` with the ids a person saw. Answers what is still unread. Runs only when the person asked.',
   input: Schema.Struct({
     seen: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1_000))).annotate({
       description: 'Mark only these changes read, by id: what the panel sends for the lines a person saw.',
@@ -1302,7 +1302,7 @@ export const installationFetchUpdates = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Fetch the remote branch of the NOTREcode checkout this installation runs from, then answer what `installation.updates` answers. Touches only the remote-tracking refs, never the checkout. Runs only when a person asked.',
+    'Fetch the remote branch of the NOTREcode checkout this installation runs from, then answer what `installation.updates` answers. Touches only the remote-tracking refs, never the checkout. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: UpdateStatus,
   error: PluginManagerError,
@@ -1331,7 +1331,7 @@ export const installationUpdate = defineOperation({
   asksAs: 'updates this installation',
   exposure: ['admin'],
   description:
-    'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle (later, with `plugin-manager.updates.buildCommandLater`, unless the change alters what the command and the server say to each other). Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when a person asked.',
+    'Fetch the remote branch the NOTREcode checkout this installation runs from follows, then move the checkout onto it (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle (later, with `plugin-manager.updates.buildCommandLater`, unless the change alters what the command and the server say to each other). Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing. Once the build passes, the server restarts onto it as `plugin-manager.updates.autoRestart` says (default: once no run is driving); `next` names the restart when that is off or a step failed. Requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: UpdateApplied,
   error: PluginManagerError,
@@ -1354,7 +1354,7 @@ export const installationKeepLocalChanges = defineOperation({
   asksAs: 'sets the local changes of this installation aside',
   exposure: ['admin'],
   description:
-    'Set the local changes of the NOTREcode checkout this installation runs from aside, so `installation.update` can move it: a jj checkout keeps them in a revision beside the working copy, a git one in a stash entry. Nothing is dropped; `reapply` names the command that brings them back. Runs only when a person asked.',
+    'Set the local changes of the NOTREcode checkout this installation runs from aside, so `installation.update` can move it: a jj checkout keeps them in a revision beside the working copy, a git one in a stash entry. Nothing is dropped; `reapply` names the command that brings them back. Runs only when the person asked.',
   input: Schema.Struct({}),
   output: LocalChangesKept,
   error: PluginManagerError,
@@ -1374,7 +1374,7 @@ export const installationDropLocalChanges = defineOperation({
   asksAs: { does: 'drops the local changes of this installation', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
-    'Drop the local changes of the NOTREcode checkout this installation runs from (`jj restore`, or `git restore` of the changed files), so `installation.update` can move it. Without confirm: true it only names the files it would drop. A jj checkout can bring them back with `jj undo`; a git one cannot. Runs only when a person asked.',
+    'Drop the local changes of the NOTREcode checkout this installation runs from (`jj restore`, or `git restore` of the changed files), so `installation.update` can move it. Without confirm: true it only names the files it would drop. A jj checkout can bring them back with `jj undo`; a git one cannot. Runs only when the person asked.',
   input: Schema.Struct({
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Drop the files; without it, only name them.' })),
   }),
@@ -1629,7 +1629,7 @@ export const packsInstall = defineOperation({
   asksAs: 'installs a pack',
   exposure: ['admin'],
   description:
-    'Install a pack by name, document or source (a pack folder, a Claude Code plugin folder or marketplace entry, a git URL): plugins and config presets in one reload, then agents, skills, MCP servers, triggers and prompts through their own operations, recording each item so packs.remove can undo it. packs.preview shows the same items first. Overwrites what it lists: requires confirm: true. Runs only when a person asked.',
+    'Install a pack by name, document or source (a pack folder, a Claude Code plugin folder or marketplace entry, a git URL): plugins and config presets in one reload, then agents, skills, MCP servers, triggers and prompts through their own operations, recording each item so packs.remove can undo it. packs.preview shows the same items first. Overwrites what it lists: requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({
     ...PackSelector,
     ...Scope,
@@ -1678,7 +1678,7 @@ export const packsRemove = defineOperation({
   asksAs: 'removes a pack',
   exposure: ['admin'],
   description:
-    "Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what reverts an option: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` reverts only the option the pack changed and keeps what changed since, and a plugin the pack enabled that the record shows was disabled is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when a person asked.",
+    "Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what reverts an option: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` reverts only the option the pack changed and keeps what changed since, and a plugin the pack enabled that the record shows was disabled is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when the person asked.",
   input: Schema.Struct({
     name: Schema.String,
     restore: Schema.optionalKey(
@@ -1706,7 +1706,7 @@ export const packsUpdate = defineOperation({
   asksAs: 'updates a pack',
   exposure: ['admin'],
   description:
-    'Bring an installed pack to a new version: read it again from where it was installed (or from `pack`/`source`), then add, change and remove items so the installation matches it; the result lists the diff (packs.preview shows it first). Requires confirm: true. Runs only when a person asked.',
+    'Bring an installed pack to a new version: read it again from where it was installed (or from `pack`/`source`), then add, change and remove items so the installation matches it; the result lists the diff (packs.preview shows it first). Requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({
     name: Schema.String,
     pack: Schema.optionalKey(AnyPack),
@@ -1801,7 +1801,7 @@ export const presetsApply = defineOperation({
   asksAs: 'applies a preset',
   exposure: ['admin'],
   description:
-    'Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview. A preset sets only the config keys it names: every other key a plugin has stays, and presets.leave reverts those keys alone. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when a person asked.',
+    'Apply a named preset (a pack: plugins, switches and config in one reload) after previewing it with presets.preview. A preset sets only the config keys it names: every other key a plugin has stays, and presets.leave reverts those keys alone. Refuses when what it previewed changed since (`token`): preview again. Idempotent: an unchanged preset applies nothing. Requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({
     name: Schema.String,
     ...Scope,
@@ -1842,7 +1842,7 @@ export const presetsLeave = defineOperation({
   asksAs: { does: 'leaves a preset', onlyWith: ['confirm'] },
   exposure: ['admin'],
   description:
-    "Leave a preset by reverting what it changed: without `confirm` it answers the preview (every item, with what leaving does to it and any keys changed since in `edited`) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `unedited`: each config key the preset set goes back to what was there before only while it still holds the value the preset applied, and a plugin the preset enabled goes back only while it still holds that setting, so changes made since stay; `restored` reverts every value and switch the preset changed, edited ones too; `patched` keeps later edits to other keys and leaves a plugin the preset enabled. Runs only when a person asked.",
+    "Leave a preset by reverting what it changed: without `confirm` it answers the preview (every item, with what leaving does to it and any keys changed since in `edited`) and writes nothing; with `confirm: true` it removes the preset's installation record and undoes it as `packs.remove` does. `restore` defaults to `unedited`: each config key the preset set goes back to what was there before only while it still holds the value the preset applied, and a plugin the preset enabled goes back only while it still holds that setting, so changes made since stay; `restored` reverts every value and switch the preset changed, edited ones too; `patched` keeps later edits to other keys and leaves a plugin the preset enabled. Runs only when the person asked.",
   input: Schema.Struct({
     name: Schema.String.annotate({ description: 'The preset to leave (`zen`); `notre presets active` names the ones that are on.' }),
     restore: Schema.optionalKey(
@@ -1887,7 +1887,7 @@ export const presetsInstall = defineOperation({
   kind: 'mutation',
   asksAs: 'installs a preset',
   description:
-    'Install a preset as a pack named after it: every plugin it switches, with its lock entry and config, applied in one reload. The installation record makes `packs.remove <preset>` undo it from live state rather than restoring a stale snapshot, so other changes made since stay. Refuses when what it previewed changed since (`token`); an installation of the preset is replaced. Requires confirm: true. Runs only when a person asked.',
+    'Install a preset as a pack named after it: every plugin it switches, with its lock entry and config, applied in one reload. The installation record makes `packs.remove <preset>` undo it from live state rather than restoring a stale snapshot, so other changes made since stay. Refuses when what it previewed changed since (`token`); an installation of the preset is replaced. Requires confirm: true. Runs only when the person asked.',
   input: Schema.Struct({ name: Schema.String, ...Scope, token: Schema.optionalKey(Schema.String), confirm: Schema.Literal(true) }),
   output: PackApplyResult,
   error: PluginManagerError,
@@ -1926,7 +1926,7 @@ export const onboardingRun = defineOperation({
     undo: 'stop the terminal the step opened, then press Check again on the card',
   },
   description:
-    'Runs one setup step’s command in a terminal the person can see and type in, once they press Run on its card: `plugin` and `step` name the step, `manager` the package manager whose command (its own when the step names no package), and the command is read from the loaded manifest at that step, never from the caller. Refuses a step that is done, unknown, still to be filled in, or whose command this computer cannot install. Answers the terminal it started, which the page opens. A person at this installation runs it, or the owner’s own agent in full access, and the owner is told; other agents and guests are refused. Runs only when a person asked.',
+    'Runs one setup step’s command in a terminal the person can see and type in, once they press Run on its card: `plugin` and `step` name the step, `manager` the package manager whose command (its own when the step names no package), and the command is read from the loaded manifest at that step, never from the caller. Refuses a step that is done, unknown, still to be filled in, or whose command this computer cannot install. Answers the terminal it started, which the page opens. A person at this installation runs it, or the owner’s own agent in full access, and the owner is told; other agents and guests are refused. Runs only when the person asked.',
   input: Schema.Struct({
     plugin: Schema.NonEmptyString.annotate({ description: 'The plugin whose step runs, as `onboarding.status` names it.' }),
     step: Schema.NonEmptyString.annotate({ description: 'The step id within that plugin.' }),
@@ -1984,7 +1984,7 @@ export const onboardingSkip = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `notre setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the NOTREcode home. Runs only when a person asked.',
+    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `notre setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the NOTREcode home. Runs only when the person asked.',
   input: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean }),
   error: PluginManagerError,
@@ -1999,7 +1999,7 @@ export const onboardingPlace = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Records where the person is in setup (a setup page such as `accounts`, or a step `<plugin>/<id>`) so the next visit, on the web or `notre setup`, opens there; an empty page records that setup was finished and clears the place. Only a person’s own setup state. Runs only when a person asked.',
+    'Records where the person is in setup (a setup page such as `accounts`, or a step `<plugin>/<id>`) so the next visit, on the web or `notre setup`, opens there; an empty page records that setup was finished and clears the place. Only a person’s own setup state. Runs only when the person asked.',
   input: Schema.Struct({
     screen: Schema.String.annotate({ description: 'The page or `<plugin>/<id>` step the person is on; empty once setup is finished.' }),
   }),
@@ -2016,7 +2016,7 @@ export const onboardingExplainRepo = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Setup's first task: opens a thread titled Explain this project in `project` (default: the server's own), switches it to only reads so nothing is changed, posts a request to explain the project and starts the turn on `route` (an agent id such as codex or claude-code, or a model id, as models.recommend lists under `starts`; omitted or empty: what a new thread starts with). Spends that account's tokens: runs only when a person asked.",
+    "Setup's first task: opens a thread titled Explain this project in `project` (default: the server's own), switches it to only reads so nothing is changed, posts a request to explain the project and starts the turn on `route` (an agent id such as codex or claude-code, or a model id, as models.recommend lists under `starts`; omitted or empty: what a new thread starts with). Spends that account's tokens: runs only when the person asked.",
   input: Schema.Struct({
     route: Schema.optionalKey(
       Schema.String.annotate({ description: 'The agent or model that answers, from models.recommend `starts`; empty: what a new thread starts with.' }),
@@ -2062,7 +2062,7 @@ export const pluginsAllowNetwork = defineOperation({
   asksAs: 'lets a plugin use the network',
   exposure: ['admin'],
   description:
-    'Lets a refused isolated plugin start without a network sandbox: `target` is a plugin id (grant it `net`, recorded in plugins.lock.json; plugins.enable with a narrower grant reverses it) or `allowUnenforced` (set plugins.isolationNetwork.allowUnenforced in the installation config, for every such plugin, until it is unset). Runs only when a person asked.',
+    'Lets a refused isolated plugin start without a network sandbox: `target` is a plugin id (grant it `net`, recorded in plugins.lock.json; plugins.enable with a narrower grant reverses it) or `allowUnenforced` (set plugins.isolationNetwork.allowUnenforced in the installation config, for every such plugin, until it is unset). Runs only when the person asked.',
   input: Schema.Struct({ target: Schema.NonEmptyString }),
   output: Schema.Struct({ target: Schema.String, files: Schema.Array(FileChange), restartRequired: Schema.Boolean }),
   error: PluginManagerError,
@@ -2148,7 +2148,7 @@ export const pluginsCreate = defineOperation({
   asksAs: 'writes a plugin and runs its tests',
   exposure: ['admin'],
   description:
-    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin folder, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends notrecode: create, edit the files, `plugins.update`. Runs only when a person asked.',
+    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin folder, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends notrecode: create, edit the files, `plugins.update`. Runs only when the person asked.',
   input: CreateInput,
   output: CreateResult,
   error: PluginManagerError,
@@ -2371,7 +2371,7 @@ export const pluginsCatalogCheckSource = defineOperation({
   id: 'plugins.catalog.checkSource',
   kind: 'query',
   description:
-    'Previews what adding a catalog source (a registry) would bring, without adding it: fetches the address now instead of using a cached copy, says whether it answers and how many plugins it lists, then which of them this installation does not have and which an earlier source already lists. A source that does not answer is an answer with the reason, not an error. Changes nothing; plugins.catalog.addSource adds it. Runs only when a person asked.',
+    'Previews what adding a catalog source (a registry) would bring, without adding it: fetches the address now instead of using a cached copy, says whether it answers and how many plugins it lists, then which of them this installation does not have and which an earlier source already lists. A source that does not answer is an answer with the reason, not an error. Changes nothing; plugins.catalog.addSource adds it. Runs only when the person asked.',
   input: Schema.Struct({ url: CatalogSource.fields.url }),
   output: MarketSourceCheck,
   error: PluginManagerError,
@@ -2397,7 +2397,7 @@ export const pluginsCatalogAddSource = defineOperation({
   asksAs: 'adds a plugin catalog',
   exposure: ['admin'],
   description:
-    'Adds a plugin catalog source after the ones Discover reads (an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path]) and reloads the plugin manager. Runs only when a person asked.',
+    'Adds a plugin catalog source after the ones Discover reads (an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path]) and reloads the plugin manager. Runs only when the person asked.',
   input: Schema.Struct({
     url: CatalogSource.fields.url,
     name: CatalogSource.fields.name,
@@ -2412,7 +2412,7 @@ export const pluginsCatalogRemoveSource = defineOperation({
   asksAs: 'removes a plugin catalog',
   exposure: ['admin'],
   description:
-    'Removes one plugin catalog source, by its name or URL as plugins.catalog.sources lists it, and reloads the plugin manager; its plugins leave Discover, installed ones stay. plugins.catalog.addSource puts it back. Runs only when a person asked.',
+    'Removes one plugin catalog source, by its name or URL as plugins.catalog.sources lists it, and reloads the plugin manager; its plugins leave Discover, installed ones stay. plugins.catalog.addSource puts it back. Runs only when the person asked.',
   input: Schema.Struct({ source: Schema.NonEmptyString.annotate({ description: 'The name or URL of the source, as plugins.catalog.sources lists it.' }) }),
   output: Schema.Struct({ ...ChangeResult.fields, sources: Schema.Array(CatalogSource) }),
   error: PluginManagerError,
@@ -2447,7 +2447,7 @@ export const pluginsApplyRecommended = defineOperation({
   asksAs: 'installs the picked plugins',
   exposure: ['admin'],
   description:
-    'Answers the Recommended plugins setup step: enables each picked built-in and installs each picked index plugin from its source, then records the step as answered, also when nothing was picked. A plugin that asks for permissions is not installed: the answer names the command that installs it with them. Runs only when a person asked.',
+    'Answers the Recommended plugins setup step: enables each picked built-in and installs each picked index plugin from its source, then records the step as answered, also when nothing was picked. A plugin that asks for permissions is not installed: the answer names the command that installs it with them. Runs only when the person asked.',
   input: Schema.Struct({
     ids: Schema.String.annotate({ description: 'The picked plugin ids from plugins.recommended, separated by commas; empty: none of them.' }),
   }),
@@ -2513,7 +2513,7 @@ export const pluginsPublish = defineOperation({
   kind: 'mutation',
   asksAs: { does: 'publishes a plugin', onlyWith: ['push', 'write'] },
   description:
-    "Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`notre plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. With `index` it formats the release's registry entry (id, source, version and the content hash) and with `write: true` adds or updates it in that `notrecode.catalog.json`. Runs only when a person asked.",
+    "Publish a plugin on GitHub, the source that needs no registry: checks its manifest, its GitHub remote, a clean tree and a `v<version>` tag, and answers the line others install it with (`notre plugins add github:owner/repo#v1.2.0`). Without `push: true` it changes nothing; with it, it tags the version and pushes the tag. With `index` it formats the release's registry entry (id, source, version and the content hash) and with `write: true` adds or updates it in that `notrecode.catalog.json`. Runs only when the person asked.",
   input: Schema.Struct({
     path: Schema.optionalKey(Schema.String.annotate({ description: 'The plugin folder; default: the current folder.' })),
     push: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Tag the version and push the tag to the GitHub remote. Without it nothing changes.' })),
