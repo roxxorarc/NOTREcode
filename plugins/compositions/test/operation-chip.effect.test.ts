@@ -3,7 +3,7 @@ import { Command } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@notrecode/kernel/errors'
+import { OperationDenied, resolutionError } from '@notrecode/kernel/errors'
 import { decodeSlotConditions } from '@notrecode/runtime-contracts/ui-contribution'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
@@ -61,7 +61,14 @@ describe('an operation id the boot list does not name', () => {
   /** A command run by itself, with no page around it. */
   // SAFETY: the command type allows reads of the page's framework; this command makes none.
   const alone = <A>(answer: Effect.Effect<A, never, Command.FrameworkService>) => answer as Effect.Effect<A>
-  /** A page connection that serves `operations.explain` for the ids the generation holds and refuses any other. */
+  /** Calls the connection refuses before it answers: a passing denial, which says nothing about the operation. */
+  let refused = 0
+  /**
+   * A page connection that serves `operations.explain` for the ids the generation holds and answers a `ResolutionError`
+   * for any other, the failure the operation's own contract declares for an id the registry has no row of. A call it is
+   * told to refuse comes back as the connection's own passing denial (`transport/limits`, `web-plugin/passing-denials`):
+   * the page is over its in-flight limit, so no answer about the id was ever heard.
+   */
   const client = (generation: ReadonlySet<string>) =>
     KernelClient.of({
       participant: { id: 'reader', kind: 'human' },
@@ -69,9 +76,13 @@ describe('an operation id the boot list does not name', () => {
       invokeById: (operation, input) => {
         const id = Option.match(readsOne(input), { onNone: () => '', onSome: read => read.operation })
         asked.push(`${operation} ${id}`)
+        if (refused > 0) {
+          refused -= 1
+          return Effect.fail(new OperationDenied({ operationId: operation, by: 'transport/limits', reason: 'this connection is at its in-flight limit' }))
+        }
         return generation.has(id)
           ? Effect.succeed({ operation: id })
-          : Effect.fail(new OperationDenied({ operationId: id, by: 'kernel', reason: 'no such operation' }))
+          : Effect.fail(resolutionError({ operationId: id, kind: 'UnknownOperation', involved: [], message: `${id} is not registered in this generation` }))
       },
       stream: () => Stream.empty,
       generations: Stream.empty,
@@ -89,7 +100,7 @@ describe('an operation id the boot list does not name', () => {
       Effect.provide(
         ReadParams.layer.pipe(
           Layer.provide(Layer.succeed(IslandParams, IslandParams.of({ value }))),
-          Layer.provide(Layer.succeed(KernelClient, client(new Set(['runs.list', 'memory.compact.internal'])))),
+          Layer.provide(Layer.succeed(KernelClient, client(new Set(['runs.list', 'memory.compact.internal', 'memory.compact.wake'])))),
         ),
       ),
     )
@@ -108,6 +119,34 @@ describe('an operation id the boot list does not name', () => {
       assert.deepStrictEqual(yield* read('foo.bar'), Message.Params({ id: 'foo.bar', known: false }))
       assert.deepStrictEqual(yield* read('foo.bar'), Message.Params({ id: 'foo.bar', known: false }))
       assert.deepStrictEqual(asked, ['operations.explain memory.compact.internal', 'operations.explain foo.bar'])
+      pageOperations.provide(null)
+    }),
+  )
+
+  /**
+   * Lead review of the Q47 trim, 2027-01-01: a lookup that failed on a passing connection error stayed "not served" for
+   * the page's life, so the chip drew the id as code until a reload. Only an answer is kept; a lost lookup is asked again.
+   */
+  it.effect('asks again on the next draw when the lookup failed on a passing connection error', () =>
+    Effect.gen(function* () {
+      pageOperations.provide(new Set(['runs.list']))
+      asked.length = 0
+      refused = 1
+
+      assert.deepStrictEqual(
+        yield* read('memory.compact.wake'),
+        Message.Params({ id: 'memory.compact.wake', known: false }),
+        'a lookup that heard no answer draws the id as code for now',
+      )
+      assert.deepStrictEqual(
+        yield* read('memory.compact.wake'),
+        Message.Params({ id: 'memory.compact.wake', known: true }),
+        'the next draw asks again instead of keeping the lost lookup as "not served"',
+      )
+      assert.deepStrictEqual(asked, ['operations.explain memory.compact.wake', 'operations.explain memory.compact.wake'])
+      assert.deepStrictEqual(yield* read('foo.baz'), Message.Params({ id: 'foo.baz', known: false }))
+      assert.deepStrictEqual(yield* read('foo.baz'), Message.Params({ id: 'foo.baz', known: false }))
+      assert.deepStrictEqual(asked.slice(2), ['operations.explain foo.baz'], 'a missing operation is still asked once for the page')
       pageOperations.provide(null)
     }),
   )

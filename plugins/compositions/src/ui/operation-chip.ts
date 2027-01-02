@@ -26,7 +26,12 @@ export const Message = UiSchema.TaggedEnum({
   Clicked: {},
 })
 
-/** What the lookup answered for an id the boot list does not name, for the page's life: the generation rarely changes. */
+/**
+ * What the lookup answered for an id the boot list does not name, for the page's life: the generation rarely changes.
+ * Only an answer is kept. A lookup that failed on anything else (a dropped connection, a timeout, an answer the page
+ * could not read) said nothing about the generation, so it is asked again on the next draw instead of drawing the id as
+ * code until a reload.
+ */
 const looked = new Map<string, boolean>()
 
 export class ReadParams extends Command.Service<ReadParams>()('operation-chip/ReadParams', { args: {}, success: Message }) {
@@ -42,10 +47,17 @@ export class ReadParams extends Command.Service<ReadParams>()('operation-chip/Re
         const kept = looked.get(id)
         if (kept !== undefined) return Effect.succeed(Message.Params({ id, known: kept }))
 
+        const answer = (known: boolean, keep: boolean) => ({ known, keep })
+
         return client.invokeById('operations.explain', { operation: id }, { readOnly: true, keep: true }).pipe(
-          Effect.match({ onSuccess: () => true, onFailure: () => false }),
-          Effect.tap(known => Effect.sync(() => looked.set(id, known))),
-          Effect.map(known => Message.Params({ id, known })),
+          Effect.map(() => answer(true, true)),
+          // The operation's own contract answers a `ResolutionError` for an id the registry has no row of: that is an
+          // answer, kept like any other. Its other kinds mean the plan cannot resolve, which says nothing about whether
+          // the operation is served, so they are asked again too.
+          Effect.catchTag('ResolutionError', error => Effect.succeed(answer(false, error.kind === 'UnknownOperation'))),
+          Effect.catch(() => Effect.succeed(answer(false, false))),
+          Effect.tap(({ keep, known }) => (keep ? Effect.sync(() => looked.set(id, known)) : Effect.void)),
+          Effect.map(({ known }) => Message.Params({ id, known })),
         )
       }
     }),

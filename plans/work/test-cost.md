@@ -442,4 +442,4 @@ Each test is in `tooling/quarantine/quarantine.json` with its plans/17 row. A te
 
 ## Left by the lead's review of two reload and traffic lines (2027-01-01)
 
-- [ ] The operation chip keeps a failed lookup as "not served" for the page's life, also when the lookup failed on a passing connection error: forget such an answer so the next draw asks again (lead review of the Q47 trim, mail bb36a6b2) ^chpk4r7m
+- [x] The operation chip keeps a failed lookup as "not served" for the page's life, also when the lookup failed on a passing connection error: forget such an answer so the next draw asks again (lead review of the Q47 trim, mail bb36a6b2) ^chpk4r7m Proof: `plugins/compositions/src/ui/operation-chip.ts` keeps only an `UnknownOperation` answer and asks again after any other failure; red on main then green in `plugins/compositions/test/operation-chip.effect.test.ts` (runs 3fb3fbcff540630e, f4f51c84a06ede94)
