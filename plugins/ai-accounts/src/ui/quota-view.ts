@@ -154,6 +154,7 @@ const styles = {
     phone: { paddingInline: 2 },
   }),
   cardQuota: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, width: '100%', paddingBlock: 0.5 }),
+  signInLine: css.class({ fontSize: '2xs', color: 'fg-muted', '&[data-when="passed"]': { color: 'warning-ink' } }),
   window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, width: '100%', fontVariantNumeric: 'tabular-nums' }),
   windowHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, fontSize: 'xs' }),
   windowLabel: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
@@ -333,6 +334,8 @@ export const QuotaViewNoDeps = Def.make({
               h.ul.class(styles.cards).children(
                 ...views.map(view => {
                   const windows = view.quota?.windows ?? []
+                  // A sign-in that ends within a week, or ended, gets one line under the windows: when, or that it is over.
+                  const signIn = AccountParts.signInEnd({ view, now: model.now })
                   return AccountParts.accountCard(h, {
                     view,
                     selected: false,
@@ -340,7 +343,12 @@ export const QuotaViewNoDeps = Def.make({
                     detail: 'plan',
                     now: model.now,
                     actions: answer.next?.account === view.account.id ? [h.span.class(styles.nextTag).attr('data-quota-next-tag', '').children('Next')] : [],
-                    quota: windows.length === 0 ? [] : [h.div.class(styles.cardQuota).children(...windows.map(window => windowRow(h, window, model.now)))],
+                    quota: [
+                      ...(windows.length === 0 ? [] : [h.div.class(styles.cardQuota).children(...windows.map(window => windowRow(h, window, model.now)))]),
+                      ...(signIn?.line
+                        ? [h.p.class(styles.signInLine).attr('data-sign-in-end', view.account.id).attr('data-when', signIn.when).children(signIn.line)]
+                        : []),
+                    ],
                   })
                 }),
               ),

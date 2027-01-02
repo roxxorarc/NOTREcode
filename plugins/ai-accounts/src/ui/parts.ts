@@ -87,7 +87,7 @@ interface AccountStatus {
  * could not confirm the sign-in is `Unconfirmed`, never `Not checked` (owner round 13), and nothing claims credentials
  * the reading never saw. Quota windows its CLI just read are such a reading: no row says `Not checked` beside them.
  */
-const accountStatus = (view: AccountView): AccountStatus => {
+const statusOf = (view: AccountView): AccountStatus => {
   const auth = view.auth
   const method = auth?.method ?? null
   const detail = auth?.detail ?? null
@@ -132,6 +132,8 @@ interface SignInEnd {
   /** `soon` and `passed` show on the closed card; `later` and `unknown` only in the account's details. */
   readonly when: 'soon' | 'passed' | 'later' | 'unknown'
   readonly text: string
+  /** The one short line a quota card shows under its windows: when a sign-in ends within a week, or that it ended. */
+  readonly line: string | null
 }
 
 /**
@@ -142,13 +144,18 @@ const signInEnd = (input: { readonly view: AccountView; readonly now: number }):
   const { account, auth } = input.view
   if (auth?.state !== 'authenticated' || account.secret !== null || account.kind === 'api') return null
   const endsAt = auth.signInEndsAt
-  if (endsAt === undefined) return { when: 'unknown', text: 'When this sign-in ends: unknown. Check again asks its CLI.' }
-  if (endsAt === null) return { when: 'unknown', text: 'When this sign-in ends: unknown. Its CLI names no date.' }
-  if (endsAt <= input.now) return { when: 'passed', text: `This sign-in was due to end ${momentText(endsAt)}. Check again.` }
-  if (endsAt - input.now > signInSoon) return { when: 'later', text: `Sign in again before ${momentText(endsAt)}` }
+  if (endsAt === undefined) return { when: 'unknown', text: 'When this sign-in ends: unknown. Check again asks its CLI.', line: null }
+  if (endsAt === null) return { when: 'unknown', text: 'When this sign-in ends: unknown. Its CLI names no date.', line: null }
+  if (endsAt <= input.now)
+    return { when: 'passed', text: `This sign-in was due to end ${momentText(endsAt)}. Check again.`, line: 'Signed out' }
+  if (endsAt - input.now > signInSoon) return { when: 'later', text: `Sign in again before ${momentText(endsAt)}`, line: null }
   const earliest = endsAt - signInEarly
   const from = earliest <= input.now ? 'any time now' : `from ${momentText(earliest)}`
-  return { when: 'soon', text: `This sign-in may end ${from}, at the latest ${momentText(endsAt)}` }
+  return {
+    when: 'soon',
+    text: `This sign-in may end ${from}, at the latest ${momentText(endsAt)}`,
+    line: `Sign-in ends ${momentText(endsAt)}`,
+  }
 }
 
 /** A working account whose sign-in is near its end, or past it, is not simply fine: its dot says so, in words. */
@@ -157,6 +164,15 @@ const endingStatus = (input: { readonly view: AccountView; readonly status: Acco
   return input.status.health === 'healthy' && (when === 'soon' || when === 'passed')
     ? { ...input.status, health: 'ending', label: 'Sign-in ending' }
     : input.status
+}
+
+/**
+ * The account's status. With the page's clock, a sign-in near its end, or past it, shows in it (`Sign-in ending`); without
+ * one, the status is the recorded reading alone.
+ */
+const accountStatus = (view: AccountView, now?: number): AccountStatus => {
+  const status = statusOf(view)
+  return now === undefined ? status : endingStatus({ view, status, now })
 }
 
 /** The status while a check runs: shown at once, so the press is never seconds of nothing. */
@@ -274,8 +290,7 @@ const accountCard = <M>(
   },
 ) => {
   const account = input.view.account
-  const read = accountStatus(input.view)
-  const status = input.now === undefined ? read : endingStatus({ view: input.view, status: read, now: input.now })
+  const status = accountStatus(input.view, input.now)
   const plan = input.view.quota?.plan ?? input.view.auth?.plan
   const identity = plan === undefined ? status.identity : `${planLabel(plan)} · ${status.identity}`
   const meta = input.meta ?? (input.detail === 'provider' ? `${AccountNames.product(account)} · ${status.identity}` : identity)

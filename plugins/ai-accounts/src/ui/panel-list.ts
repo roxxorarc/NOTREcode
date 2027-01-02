@@ -287,7 +287,7 @@ const row = <M>(
   const laneSwitch = account.enabled ? lane : null
   const on = account.enabled && (lane === null || !MistralCredit.laneIsOff(account, lane))
   const at = peers.findIndex(peer => peer.account.id === account.id)
-  const status = AccountParts.accountStatus(view)
+  const status = AccountParts.accountStatus(view, input.now)
   const windows = view.quota?.windows ?? []
   const plan = view.quota?.plan ?? view.auth?.plan
   const off = lane === null && account.enabled ? lanesOff(account).map(QuotaLanes.laneName) : []

@@ -57,6 +57,7 @@ const view = (id: string, over: Partial<AccountView['account']> = {}, signedIn =
 /** When the scenes' accounts were read: two days and three hours before a window's reset. */
 const readAt = 1_767_225_700_000
 const hour = 3_600_000
+const day = 24 * hour
 
 const work = view('work')
 const home = view('home', { displayName: 'Codex home', priority: 1 }, false)
@@ -187,6 +188,27 @@ describe('AI accounts panel', () => {
         .toHaveAttribute('data-tip', 'Not logged in')
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.text('Not logged in')))
         .toBeAbsent()
+    }),
+  )
+
+  // A sign-in that ends within a week, or already ended, shows in the row's state; one that ends later shows nothing.
+  it.effect('scene: a row whose sign-in ends within a week, or already ended, says so; a later end says nothing', () =>
+    Effect.gen(function* () {
+      const signedInUntil = (id: string, signInEndsAt: number): AccountView => ({
+        ...view(id, { displayName: `Claude ${id}`, kind: 'claude' }),
+        auth: { account: id, state: 'authenticated', method: 'claude.ai', detail: '', checkedAt: readAt, signInEndsAt },
+      })
+      const near = signedInUntil('near', readAt + 2 * day)
+      const past = signedInUntil('past', readAt - hour)
+      const later = signedInUntil('later', readAt + 30 * day)
+      const s = yield* fresh()
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [near, past, later], now: readAt, focus: '' }))
+        .expect(Locator.inside(Locator.attr('data-account-row', 'near'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('Sign-in ending')
+        .expect(Locator.inside(Locator.attr('data-account-row', 'past'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('Sign-in ending')
+        .expect(Locator.inside(Locator.attr('data-account-row', 'later'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('')
     }),
   )
 

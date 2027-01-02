@@ -207,7 +207,7 @@ const expiringOf = (state: AccountState, now: number): Candidate['expiring'] => 
   )
   const least = ends.toSorted((left, right) => left.remainingPercent - right.remainingPercent || left.endsAt - right.endsAt)[0]
   if (least === undefined) return null
-  const signInEndsAt = SignInEndDate.kept(state.auth, now).signInEndsAt ?? null
+  const signInEndsAt = SignInEndDate.kept(state.auth).signInEndsAt ?? null
   return signInEndsAt === null ? least : { ...least, endsAt: Math.min(least.endsAt, signInEndsAt) }
 }
 
@@ -1636,7 +1636,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       method: state.auth?.method ?? null,
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
       ...identityOf(state.auth),
-      ...SignInEndDate.kept(state.auth, now),
+      ...SignInEndDate.kept(state.auth),
       checkedAt: now,
     })
     yield* signalSignedIn()
@@ -1780,7 +1780,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   : 'signed in (its CLI answered a usage read)',
             ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
             ...identityOf(state.auth),
-            ...SignInEndDate.kept(state.auth, read.success.checkedAt),
+            ...SignInEndDate.kept(state.auth),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()

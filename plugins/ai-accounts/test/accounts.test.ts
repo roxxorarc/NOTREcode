@@ -1406,7 +1406,7 @@ describe('when a sign-in ends', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('a date that has passed while turns still run belongs to an earlier sign-in and is dropped', () =>
+  it.live('a date that has passed while turns still run is kept, so the account says its sign-in ended', () =>
     Effect.gen(function* () {
       const where = yield* scratch
       const { kernel } = yield* accountsKernel({
@@ -1420,7 +1420,7 @@ describe('when a sign-in ends', () => {
       })
       const auth = (yield* kernel.invoke(accountsList, {}))[0]?.auth
       assert.strictEqual(auth?.state, 'authenticated')
-      assert.isUndefined(auth?.signInEndsAt)
+      assert.strictEqual(auth?.signInEndsAt, Date.UTC(2020, 0, 1), 'the passed end stays on the account, so its card can say the sign-in ended')
     }),
   )
 })

@@ -46,7 +46,7 @@ const checkButton = (h: H, model: PanelModel, account: string, marker: string) =
 
 const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
   const account = view.account
-  const read = AccountParts.accountStatus(view)
+  const read = AccountParts.accountStatus(view, model.now)
   const status = model.checking === account.id ? AccountParts.checkingStatus(read) : read
   const checked = view.auth === null ? null : `Checked ${AccountParts.momentText(view.auth.checkedAt)}`
   const meta = [AccountNames.product(account), read.identity, checked].filter(part => part !== null).join(' · ')

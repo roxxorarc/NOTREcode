@@ -40,10 +40,10 @@ describe('when a CLI is asked for the date its sign-in ends', () => {
     assert.strictEqual(askAt({ auth: { signInEndsAt: now + 1, signInEndAskedAt: now - 9 * day } }), never)
   })
 
-  it('again once the date passed while the sign-in still works: that is a new sign-in', () => {
+  it('again once the date passed while the sign-in still works, and the passed date is kept to say so', () => {
     const passed = { signInEndsAt: now - 1, signInEndAskedAt: now - 20 * day }
     assert.isAtMost(askAt({ auth: passed }), now)
-    assert.deepStrictEqual(SignInEndDate.kept({ ...signedIn, ...passed }, now), { signInEndAskedAt: now - 20 * day })
+    assert.deepStrictEqual(SignInEndDate.kept({ ...signedIn, ...passed }), { signInEndsAt: now - 1, signInEndAskedAt: now - 20 * day })
   })
 
   it('never for an account that is off, elsewhere, signed out, on a key, or whose CLI names no dates', () => {
