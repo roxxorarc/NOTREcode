@@ -76,6 +76,19 @@ describe('questions.asked notification', () => {
     }),
   )
 
+  it.effect('carries the thread title as subject.label unless the question title already names it', () =>
+    Effect.gen(function* () {
+      const accepted: Array<NotificationEvent> = []
+      const kernel = yield* makeKernel([receiver(accepted)])
+      yield* QuestionNotices.publish({ ...question, threadTitle: 'Fix login' }).pipe(Effect.provideService(Kernel, kernel))
+      yield* QuestionNotices.publish({ ...question, questionId: 'q-2', title: 'Fix login: which database?', threadTitle: 'Fix login' }).pipe(
+        Effect.provideService(Kernel, kernel),
+      )
+      assert.strictEqual(accepted[0]?.subject.label, 'Fix login')
+      assert.isUndefined(accepted[1]?.subject.label)
+    }),
+  )
+
   it.effect('with no center, publishing is a cheap no-op instead of a dependency', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([])

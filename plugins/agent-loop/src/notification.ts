@@ -44,6 +44,8 @@ export interface AskedQuestion {
   readonly choices: ReadonlyArray<string>
   /** The thread to answer in: the relayed parent thread, or the asking thread. */
   readonly thread: string | null
+  /** The thread's title, shown as the notification's secondary label on push and desktop. */
+  readonly threadTitle?: string | undefined
   readonly title: string
   readonly body: string
 }
@@ -76,9 +78,15 @@ export class QuestionNotices {
       const dedupeKey = QuestionNotices.dedupeKey(question.key ?? question.questionId, question.participant)
       const questionId = question.questionId.slice(0, 200)
       const occurredAt = question.at ?? (yield* Clock.currentTimeMillis)
+      const cleanThreadTitle = question.threadTitle?.trim()
+      const label =
+        cleanThreadTitle !== undefined && cleanThreadTitle !== '' && !question.title.toLowerCase().includes(cleanThreadTitle.toLowerCase())
+          ? cleanThreadTitle.slice(0, 200)
+          : undefined
       const subject = {
         kind: 'question',
         id: questionId,
+        ...(label === undefined ? {} : { label }),
         ...(question.thread === null ? {} : { thread: question.thread }),
       }
       return yield* NotificationKinds.publish({

@@ -267,15 +267,21 @@ const ownSeverity = {
 
 /**
  * What the router is asked about one of the inbox's own rows, and what a per-device channel asks it again: the kind under
- * the inbox's namespace (`inbox.mentioned`, the id `decidersOf` already uses for approvals) and the thing a person mutes
- * (the run, else the thread, else the row). No label: an own row's push shows its title only, as it always did.
+ * the inbox's namespace (`inbox.mentioned`, the id `decidersOf` already uses for approvals), the thing a person mutes
+ * (the run, else the thread, else the row), and the thread's title as `subject.label` when the row's own title does not
+ * already name it (so phone pushes and desktop popups identify the thread without leaking the body, D118).
  */
-const ownEvent = (item: AttentionItem): DeliveredEvent => ({
-  kind: `inbox.${item.kind}`,
-  severity: ownSeverity[item.kind],
-  subject:
-    item.runId !== null ? { kind: 'run', id: item.runId } : item.thread !== null ? { kind: 'thread', id: item.thread } : { kind: 'inbox.item', id: item.id },
-})
+const ownEvent = (item: AttentionItem, threadTitle?: string): DeliveredEvent => {
+  const cleanLabel = threadTitle?.trim()
+  const label = cleanLabel !== undefined && cleanLabel !== '' && !item.title.toLowerCase().includes(cleanLabel.toLowerCase()) ? cleanLabel : undefined
+  const base =
+    item.runId !== null ? { kind: 'run', id: item.runId } : item.thread !== null ? { kind: 'thread', id: item.thread } : { kind: 'inbox.item', id: item.id }
+  return {
+    kind: `inbox.${item.kind}`,
+    severity: ownSeverity[item.kind],
+    subject: label === undefined ? base : { ...base, label: label.slice(0, 200) },
+  }
+}
 
 /**
  * The inbox asking in-process on a recipient's behalf, from that recipient's installation (null for this one): a
@@ -332,7 +338,20 @@ interface RunRecipient {
   readonly seen?: boolean
 }
 
-const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefined, parent: Thread | undefined): string => {
+/** Plain-text preview of an agent reply for notifications: strips hidden NOTREui blocks, code fences and markdown syntax. */
+const replyPreview = (text: string): string => {
+  const cleaned = text
+    .replaceAll(/<!--\s*notreui[\s\S]*?(?:-->|$)/giu, ' ')
+    .replaceAll(/^```[^\n]*$/gmu, '')
+    .replaceAll(/^\s{0,3}(?:#{1,6}|>+)\s+/gmu, '')
+    .replaceAll(/\[([^\]]+)\]\([^)]+\)/gu, '$1')
+    .replaceAll(/(\*\*|__)(.*?)\1/gu, '$2')
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+  return TextKit.clip({ text: cleaned, max: 300 })
+}
+
+const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefined, parent: Thread | undefined, reply?: string): string => {
   if (run.held?.needsYou === true)
     return `${run.held.why} ${run.held.untrusted ? 'Trust the project in the thread, or run it' : 'Run it'} from the project folder: \`${run.held.command}\``
   if (kind === 'needsApproval') {
@@ -340,6 +359,7 @@ const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefine
     return parent === undefined ? reason : `${reason}\nIn a thread started from “${parent.title}”.`
   }
   if (kind === 'failed') return run.reason ?? `Run ${run.runId} (${run.kind}) failed; retry it with runs.retry.`
+  if (reply !== undefined && reply !== '') return reply
   return thread === undefined ? `Run ${run.runId} completed.` : `Completed in “${thread.title}”.`
 }
 
@@ -638,11 +658,34 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         )
       }
 
+      /** Latest agent reply preview per thread, captured as `messages.send` finishes so finished runs need no extra DB read. */
+      const lastReplies = new Map<string, { readonly at: number; readonly preview: string }>()
+      const rememberReply = (message: Message) => {
+        if (message.author.kind !== 'agent') return
+        const existing = lastReplies.get(message.thread)
+        if (existing !== undefined && message.at < existing.at) return
+        const text = message.parts.flatMap(part => (part._tag === 'Text' && part.audience !== 'agent' ? [part.text] : [])).join('\n')
+        const preview = replyPreview(text)
+        if (preview === '') return
+        lastReplies.delete(message.thread)
+        lastReplies.set(message.thread, { at: message.at, preview })
+        if (lastReplies.size > 500) {
+          const oldest = lastReplies.keys().next().value
+          if (oldest !== undefined) lastReplies.delete(oldest)
+        }
+      }
+
+      const lastReplyOf = (thread: string, since: number): string | undefined => {
+        const entry = lastReplies.get(thread)
+        return entry !== undefined && entry.at >= since ? entry.preview : undefined
+      }
+
       const recipientsFor = (run: RunSummary, kind: AttentionKind, invocation: Invocation) =>
         Effect.gen(function* () {
           const thread = yield* threadOf(run.threadId)
           const title = heldForYou(run) ? RunTitles.held(run.kind) : RunTitles.of(kind, run.kind)
           const parent = kind === 'needsApproval' && thread !== undefined ? yield* parentOf(thread.id) : undefined
+          const reply = kind === 'finished' && thread !== undefined ? lastReplyOf(thread.id, run.createdAt) : undefined
           const body = runBody(kind, run, thread, parent)
           if (kind === 'needsApproval' && thread !== undefined) {
             const deciders = yield* decidersOf(run, thread, humanBehind(invocation.participant), invocation)
@@ -659,14 +702,20 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             if (thread === undefined) return [] satisfies ReadonlyArray<RunRecipient>
             const watching = new Set(yield* watcherIds(thread.id))
             return yield* Effect.forEach(uniqueParticipants(people), participant =>
-              Effect.map(store.settledNoticeSince({ participant, thread: thread.id, since: run.createdAt }), (seen): RunRecipient => ({
-                participant,
-                kind,
-                title,
-                body,
-                notify: !watching.has(participant.id) && !seen,
-                seen,
-              })),
+              Effect.gen(function* () {
+                const seen = yield* store.settledNoticeSince({ participant, thread: thread.id, since: run.createdAt })
+                // The preview is the thread's own text: it goes to whoever reads the thread, anyone else gets the plain line.
+                const previewed = reply !== undefined && (yield* readsThread(participant, thread.id))
+
+                return {
+                  participant,
+                  kind,
+                  title,
+                  body: previewed ? runBody(kind, run, thread, parent, reply) : body,
+                  notify: !watching.has(participant.id) && !seen,
+                  seen,
+                } satisfies RunRecipient
+              }),
             )
           }
 
@@ -772,14 +821,14 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           yield* Effect.forEach(removals, removal => (removal === undefined ? Effect.void : publishRemoval(removal)), { discard: true })
           yield* Effect.forEach(wanted, recipient => {
             const prior = existing.find(item => recipientKey(item.participant) === recipientKey(recipient.participant))
-            // Same ask, observed again (a redelivered approval, a repeated start): keep the row, and keep it read.
+            // Same ask, observed again (a redelivered approval, a repeated start, or a finished run observed after a
+            // restart or newer reply): keep the row and keep it read.
             const waitingOn = recipient.kind === 'needsApproval' ? tool : undefined
             if (
               prior !== undefined &&
               prior.kind === recipient.kind &&
-              prior.title === recipient.title &&
-              prior.body === recipient.body &&
-              prior.waitingOn === waitingOn
+              ((prior.kind === 'finished' && prior.title === recipient.title) ||
+                (prior.title === recipient.title && prior.body === recipient.body && prior.waitingOn === waitingOn))
             )
               return Effect.void
             const route = routeFor({ categories, kind: recipient.kind, source: null })
@@ -937,11 +986,14 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         })
 
       /** Recorded before the send answers, never by a detached observer: a run the message starts may settle first. */
-      const recordWriter = (message: Message) =>
-        (message.author.kind === 'human'
-          ? store.recordWriter({ thread: message.thread, participant: message.author }).pipe(logFailure('could not record a thread writer'))
-          : Effect.void
+      const recordWriter = (message: Message) => {
+        rememberReply(message)
+        return (
+          message.author.kind === 'human'
+            ? store.recordWriter({ thread: message.thread, participant: message.author }).pipe(logFailure('could not record a thread writer'))
+            : Effect.void
         ).pipe(Effect.as(message))
+      }
 
       /**
        * A reply's rows (multiplayer M27): one `replied` row per person already in the discussion, never its author nor
@@ -1441,7 +1493,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
        */
       const deliverOwn = (item: AttentionItem, notify: boolean, route: NotificationRoute) =>
         Effect.gen(function* () {
-          const event = ownEvent(item)
+          const thread = notify && item.thread !== null && (yield* readsThread(item.participant, item.thread)) ? yield* threadOf(item.thread) : undefined
+          const event = ownEvent(item, thread?.title)
           const policy = options.deliveryPolicy
           if (policy === undefined || !notify || item.participant.kind !== 'human') return yield* deliver(item, notify, route, event)
           const request: RouteRequest = {

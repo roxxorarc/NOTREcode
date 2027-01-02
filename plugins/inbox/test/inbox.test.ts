@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsStop, runsPlugin } from '@notrecode/runs'
@@ -61,6 +61,7 @@ const deliveryCapture = Effect.gen(function* () {
     readonly item: AttentionItem
     readonly notify: boolean
     readonly route: (typeof notificationsDeliver.input.Type)['route']
+    readonly event?: (typeof notificationsDeliver.input.Type)['event']
   }>()
 
   const plugin = definePlugin({
@@ -70,7 +71,9 @@ const deliveryCapture = Effect.gen(function* () {
       contribute(notificationsDeliver).observe({
         name: 'capture',
         tap: event =>
-          event._tag === 'Succeeded' ? Queue.offer(delivered, { item: event.output, notify: event.input.notify, route: event.input.route }) : Effect.void,
+          event._tag === 'Succeeded'
+            ? Queue.offer(delivered, { item: event.output, notify: event.input.notify, route: event.input.route, event: event.input.event })
+            : Effect.void,
       }),
     ]),
   })
@@ -983,6 +986,78 @@ describe('attention inbox', () => {
         channels: ['desktop', 'push', 'inApp'],
         sound: 'Glass',
       })
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a finished run previews the agent’s latest reply and labels delivery with the thread title', () =>
+    Effect.gen(function* () {
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin])
+      const thread = yield* createThread(kernel, { title: 'Fix login' })
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      const run = yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id })
+      yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+      const approvalDelivery = yield* takeUntil(capture.take, entry => entry.item.runId === run.runId && entry.item.kind === 'needsApproval')
+      assert.strictEqual(approvalDelivery.event?.subject.label, 'Fix login')
+
+      yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [
+            {
+              _tag: 'Text',
+              text: '## Done\nFixed the token refresh loop and added 2 tests.\n<!--notreui\nroot = Card("Hidden", [])\n-->',
+            },
+          ],
+        })
+        .pipe(withInvocation(claude))
+
+      yield* approve(kernel, run.runId)
+      const finished = yield* takeUntil(inbox.next, upsertedByKind('finished')).pipe(Effect.map(openedOf))
+      assert.strictEqual(finished.item.body, 'Done Fixed the token refresh loop and added 2 tests.')
+      assert.notInclude(finished.item.body, 'notreui')
+      const finishedDelivery = yield* takeUntil(capture.take, entry => entry.item.runId === run.runId && entry.item.kind === 'finished')
+      assert.strictEqual(finishedDelivery.event?.subject.label, 'Fix login')
+
+      // Re-observing an already-finished run after a newer reply keeps the row read and does not re-deliver.
+      yield* kernel.invoke(inboxMarkRead, { ids: [finished.item.id] }).pipe(withInvocation(alice))
+      yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'A later message in the same thread.' }] })
+        .pipe(withInvocation(claude))
+      const after = (yield* listInbox(kernel, { status: 'all' })).items.find(item => item.id === finished.item.id)
+      assert.strictEqual(after?.status, 'read')
+      assert.strictEqual(after?.body, 'Done Fixed the token refresh loop and added 2 tests.')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a finished run previews the reply only to people who read the thread', () =>
+    Effect.gen(function* () {
+      const bobLeft = yield* Ref.make(false)
+      const access = definePlugin({
+        id: 'fixture-thread-access',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsGet).admit({
+            name: 'bob-left',
+            match: { participant: { id: 'bob' } },
+            guard: () => Effect.map(Ref.get(bobLeft), left => (left ? Verdict.deny('bob does not read this thread') : Verdict.allow)),
+          }),
+        ]),
+      })
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin, access])
+      const thread = yield* createThread(kernel, { title: 'Fix login' })
+      yield* send(kernel, thread.id, 'bob writes here', bob)
+      const run = yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'ship' }, threadId: thread.id })
+      yield* send(kernel, thread.id, 'Fixed the token refresh loop.', claude)
+      yield* Ref.set(bobLeft, true)
+      yield* approve(kernel, run.runId)
+
+      const finishedFor = (id: string) => takeUntil(capture.take, entry => entry.item.kind === 'finished' && entry.item.participant.id === id)
+      assert.strictEqual((yield* finishedFor('alice')).item.body, 'Fixed the token refresh loop.')
+      assert.strictEqual((yield* finishedFor('bob')).item.body, 'Completed in “Fix login”.')
     }).pipe(Effect.provide(database)),
   )
 })

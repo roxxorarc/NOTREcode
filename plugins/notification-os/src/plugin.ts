@@ -5,7 +5,7 @@ import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type NotificationEvent, notifyAct, notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
-import { Clock, Effect, Fiber, Option, Ref, Scope, Stream } from 'effect'
+import { Clock, Effect, Fiber, FileSystem, Option, Ref, Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type Backend, clickedAction, invocationOf, type OsNotice } from './backends.ts'
 
@@ -18,6 +18,10 @@ interface OsNotificationsOptions {
   readonly commands?: { readonly notifySend?: string; readonly terminalNotifier?: string; readonly osascript?: string } | undefined
   /** Run this argv instead of the desktop notifier, on any platform: `{title}` and `{message}` are replaced, never through a shell. */
   readonly forward?: ReadonlyArray<string> | undefined
+  /** The running web UI's origin (e.g. `http://127.0.0.1:7340`), used to open the notification's thread on click. */
+  readonly webOrigin?: Effect.Effect<string | undefined> | undefined
+  /** An installed macOS PWA `.app` bundle path to open notifications in before falling back to the default browser. */
+  readonly openApp?: Effect.Effect<string | undefined> | undefined
   /** Test seam: what each delivery ended with. */
   readonly onOutcome?: ((outcome: OsNotificationOutcome) => Effect.Effect<void>) | undefined
 }
@@ -74,6 +78,7 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
     setup: Effect.gen(function* () {
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
       const scope = yield* Scope.Scope
       const hostEnv = yield* host.env
       const env = {
@@ -121,7 +126,8 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
         if (host.platform === 'darwin') {
           const command = commands.terminalNotifier ?? 'terminal-notifier'
           const help = yield* helpOf(command, '-help')
-          if (help?.includes('-action') === true) return { _tag: 'TerminalNotifier' as const, command }
+          if (help !== undefined && (help.includes('-open') || help.includes('-action')))
+            return { _tag: 'TerminalNotifier' as const, command, actions: help.includes('-action') }
           return { _tag: 'Osascript' as const, command: commands.osascript ?? 'osascript' }
         }
 
@@ -181,6 +187,48 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           yield* report(outcome)
         }).pipe(Effect.withSpan('os notification act', { attributes: { kind: event.kind, action: actionId } }))
 
+      /** Finds an installed macOS NOTREcode PWA `.app` bundle so clicks focus the PWA instead of opening a browser tab. */
+      const defaultOpenApp: Effect.Effect<string | undefined> =
+        host.platform !== 'darwin' || Option.isNone(fs) || hostEnv.HOME === undefined || hostEnv.HOME === ''
+          ? Effect.succeed(undefined)
+          : Effect.gen(function* () {
+              const home = hostEnv.HOME ?? ''
+              const candidates = [
+                `${home}/Applications/NOTREcode.app`,
+                `${home}/Applications/Brave Browser Apps.localized/NOTREcode.app`,
+                `${home}/Applications/Chrome Apps.localized/NOTREcode.app`,
+                `${home}/Applications/Chromium Apps.localized/NOTREcode.app`,
+                `${home}/Applications/Edge Apps.localized/NOTREcode.app`,
+                `${home}/Applications/Vivaldi Apps.localized/NOTREcode.app`,
+                `${home}/Applications/Arc Apps.localized/NOTREcode.app`,
+              ]
+              for (const candidate of candidates) {
+                const exists = yield* fs.value.exists(candidate).pipe(Effect.orElseSucceed(() => false))
+                if (exists) return candidate
+              }
+
+              return undefined
+            })
+
+      const resolveOpenApp = options.openApp ?? defaultOpenApp
+
+      /** Resolves the web URL to open when the user clicks a notification: explicit URL, else its thread, else the app root. */
+      const resolveOpenUrl = (target: { readonly url?: string | null | undefined; readonly thread?: string | null | undefined }) =>
+        options.webOrigin === undefined
+          ? Effect.succeed(undefined)
+          : Effect.map(options.webOrigin, rawOrigin => {
+              const origin = rawOrigin?.trim().replace(/\/+$/u, '')
+              if (origin === undefined || origin === '') return undefined
+              const explicit = target.url?.trim()
+              if (explicit !== undefined && explicit !== '') {
+                if (explicit.startsWith('http://') || explicit.startsWith('https://')) return explicit
+                if (explicit.startsWith('/')) return `${origin}${explicit}`
+              }
+              const thread = target.thread?.trim()
+              if (thread !== undefined && thread !== '') return `${origin}/?thread=${encodeURIComponent(thread)}`
+              return `${origin}/`
+            })
+
       const deliver = (kernel: KernelShape, event: NotificationEvent) =>
         Effect.gen(function* () {
           const chosen = yield* resolveBackend
@@ -189,7 +237,16 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           const timeoutMillis = event.expiresAt === undefined ? 300_000 : event.expiresAt - now
           if (timeoutMillis <= 0) return
           const actions = event.actions.filter(action => action.confirmation === undefined && action.fields.length === 0)
-          const response = yield* show(chosen, { title: event.title, message: event.subject.label ?? event.title, actions, timeoutMillis }).pipe(
+          const openUrl = yield* resolveOpenUrl({ url: event.url, thread: event.subject.thread })
+          const openApp = openUrl === undefined ? undefined : yield* resolveOpenApp
+          const response = yield* show(chosen, {
+            title: event.title,
+            message: event.subject.label ?? event.title,
+            actions,
+            timeoutMillis,
+            openUrl,
+            openApp,
+          }).pipe(
             Effect.catchTag('PlatformError', () => Effect.succeed({ code: -1, stdout: '' })),
             Effect.timeoutOption(timeoutMillis),
           )
@@ -218,13 +275,21 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
 
       /**
        * One recorded inbox row, shown the way the inbox's own desktop tap showed it before this plugin took it over: its
-       * title and body and the routed category's sound, never an action the row does not carry.
+       * title (with the event's subject label when the title does not already include it), body and the routed category's
+       * sound, never an action the row does not carry.
        */
-      const showItem = (item: AttentionItem, sound: string | null) =>
+      const showItem = (item: AttentionItem, sound: string | null, label?: string | undefined) =>
         Effect.gen(function* () {
           const chosen = yield* resolveBackend
           if (chosen === null) return yield* unavailable(`no notifier for ${host.platform}`, host.platform === 'darwin' ? macHint : linuxHint)
-          const result = yield* show(chosen, { title: item.title, message: item.body, actions: [], sound }).pipe(
+          const cleanLabel = label?.trim()
+          const title =
+            cleanLabel !== undefined && cleanLabel !== '' && !item.title.toLowerCase().includes(cleanLabel.toLowerCase())
+              ? `${item.title} · ${cleanLabel}`
+              : item.title
+          const openUrl = yield* resolveOpenUrl({ url: item.url, thread: item.thread })
+          const openApp = openUrl === undefined ? undefined : yield* resolveOpenApp
+          const result = yield* show(chosen, { title, message: item.body, actions: [], sound, openUrl, openApp }).pipe(
             Effect.catchTag('PlatformError', () => Effect.succeed({ code: -1, stdout: '' })),
           )
           if (result.code !== 0)
@@ -267,10 +332,10 @@ export const osNotificationsPlugin = (options: OsNotificationsOptions) =>
           name: 'os-notifications',
           tap: observed => {
             if (observed._tag !== 'Succeeded') return Effect.void
-            const { item, notify, route } = observed.input
+            const { item, notify, route, event } = observed.input
             if (!notify || !DesktopAudience.ownRow(item, options.recipient) || !route.channels.includes('desktop')) return Effect.void
             // Showing is best effort and never in the recording call's path: the row is already in the inbox.
-            return showItem(item, route.sound).pipe(
+            return showItem(item, route.sound, event?.subject.label).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.catchCause(cause => Effect.logWarning('desktop notification was not shown; the row is still in the inbox', { cause: String(cause) })),
               Effect.forkIn(scope),

@@ -42,6 +42,57 @@ describe('OS notification adapters', () => {
     assert.isUndefined(clickedAction(backend, '@ACTIONCLICKED', event.actions), 'a body click is not a decision')
   })
 
+  it('terminal-notifier passes -open when no action buttons are shown, so a click opens the thread', () => {
+    const plain = invocationOf(
+      { _tag: 'TerminalNotifier', command: 'terminal-notifier', actions: true },
+      { title: 'Turn finished · Fix login', message: 'All tests pass.', actions: [], openUrl: 'http://127.0.0.1:7340/?thread=t-1', sound: 'Glass' },
+    )
+    assert.deepStrictEqual(plain.args, [
+      '-title',
+      'Turn finished · Fix login',
+      '-message',
+      'All tests pass.',
+      '-open',
+      'http://127.0.0.1:7340/?thread=t-1',
+      '-sound',
+      'Glass',
+    ])
+
+    const noActions = invocationOf(
+      { _tag: 'TerminalNotifier', command: 'terminal-notifier', actions: false },
+      { title: event.title, message: 'work-jazz', actions: event.actions, openUrl: 'http://127.0.0.1:7340/' },
+    )
+    assert.deepStrictEqual(noActions.args, ['-title', '\\-rf "quoted", [list]', '-message', 'work-jazz', '-open', 'http://127.0.0.1:7340/'])
+    assert.isUndefined(clickedAction({ _tag: 'TerminalNotifier', command: 'terminal-notifier', actions: false }, 'Approve', event.actions))
+
+    const pwa = invocationOf(
+      { _tag: 'TerminalNotifier', command: 'terminal-notifier', actions: true },
+      {
+        title: 'Turn finished · Fix login',
+        message: 'All tests pass.',
+        actions: [],
+        openUrl: 'http://127.0.0.1:7340/?thread=t-1',
+        openApp: '/Users/alice/Applications/Brave Browser Apps.localized/NOTREcode.app',
+      },
+    )
+    assert.deepStrictEqual(pwa.args, [
+      '-title',
+      'Turn finished · Fix login',
+      '-message',
+      'All tests pass.',
+      '-execute',
+      "/usr/bin/open -a '/Users/alice/Applications/Brave Browser Apps.localized/NOTREcode.app' 'http://127.0.0.1:7340/?thread=t-1'",
+    ])
+  })
+
+  it('a quote in the address stays inside its own word of the command a click runs', () => {
+    const quoted = invocationOf(
+      { _tag: 'TerminalNotifier', command: 'terminal-notifier', actions: true },
+      { title: 'Turn finished', message: 'Done', actions: [], openUrl: "http://127.0.0.1:7340/?thread=it's", openApp: '/Applications/NOTREcode.app' },
+    )
+    assert.strictEqual(quoted.args.at(-1), "/usr/bin/open -a '/Applications/NOTREcode.app' 'http://127.0.0.1:7340/?thread=it'\\''s'")
+  })
+
   it('osascript shows a plain notification with escaped AppleScript strings', () => {
     const call = invocationOf({ _tag: 'Osascript', command: 'osascript' }, { title: 'a "b"', message: 'c\\d\ne', actions: event.actions })
     assert.deepStrictEqual(call.args, ['-e', 'display notification "c\\\\d e" with title "a \\"b\\""'])

@@ -2,7 +2,7 @@ import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import type { WireError } from '@notrecode/kernel/errors'
-import { CurrentInvocation, type Participant, withInvocation, Participants } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, type Participant, withInvocation, Participants } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -1050,6 +1050,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (first === undefined) return
       const kernel = yield* Kernel
       const thread = gatheredIn(first)
+      const threadTitle =
+        thread === null || !(yield* isLoaded(kernel, threadsGet.id))
+          ? undefined
+          : yield* kernel.invoke(threadsGet, { thread }).pipe(
+              Effect.provideService(CallerGrant, undefined),
+              Effect.map(found => (found.title.trim() === '' ? undefined : found.title)),
+              Effect.catch(() => Effect.succeed(undefined)),
+            )
       const single = waiting.length === 1
       const lines = waiting.flatMap(question => [
         ...(single || question.header === undefined ? [] : [`${question.header}:`]),
@@ -1076,6 +1084,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
             : `Answer the questions in the thread, or list them: \`notre questions list${thread === null ? '' : ` --thread ${thread}`}\``,
         ].join('\n'),
         thread,
+        threadTitle,
       }).pipe(Effect.provideService(Kernel, kernel))
     }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${waiting[0]?.id ?? '?'}: no inbox row (the inbox plugin is not loaded)`, cause)))
 

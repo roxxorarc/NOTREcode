@@ -110,7 +110,7 @@ export class WebPushPayload {
     label: input.event?.subject.label ?? null,
     // The row id is random (the center draws it), so collapsing by it names nothing outside the inbox.
     tag: input.item.id,
-    url: input.item.url ?? '/',
+    url: input.item.url ?? (input.item.thread !== null ? `/?thread=${encodeURIComponent(input.item.thread)}` : '/'),
     thread: input.item.thread,
     category: input.route.category,
     // Browsers cannot choose a push sound, so a silent category is the whole difference a device sees.

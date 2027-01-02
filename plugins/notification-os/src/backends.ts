@@ -14,12 +14,16 @@ export interface OsNotice {
   readonly timeoutMillis?: number | undefined
   /** The OS sound a routed inbox category picked; `null` or absent shows the notice silently. */
   readonly sound?: string | null | undefined
+  /** The URL opened in the default browser when the user clicks a plain notification (macOS terminal-notifier `-open`). */
+  readonly openUrl?: string | undefined
+  /** An installed macOS PWA `.app` bundle path to target with `open -a` before falling back to the default browser. */
+  readonly openApp?: string | undefined
 }
 
 /** The program that shows notices on this machine, and whether it can report a clicked button. */
 export type Backend =
   | { readonly _tag: 'NotifySend'; readonly command: string; readonly actions: boolean }
-  | { readonly _tag: 'TerminalNotifier'; readonly command: string }
+  | { readonly _tag: 'TerminalNotifier'; readonly command: string; readonly actions?: boolean | undefined }
   | { readonly _tag: 'Osascript'; readonly command: string }
   | { readonly _tag: 'Command'; readonly argv: readonly [string, ...Array<string>] }
 
@@ -40,7 +44,13 @@ const appleScriptText = (text: string): string => text.replaceAll('\\', '\\\\').
 /** A button label terminal-notifier splits on commas: a comma inside one label would invent a second button. */
 const buttonLabel = (label: string): string => label.replaceAll(',', ' ')
 
-/** The argv that shows `notice`. Arguments only, no shell: nothing a producer writes can run as a command. */
+/** POSIX single-quote escaping for `terminal-notifier -execute` so no path or URL character can break out. */
+const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
+
+/**
+ * The argv that shows `notice`. Its title and message are arguments, never read by a shell. The one command line is what
+ * a click runs in terminal-notifier (`-execute`), and both its values go through `shellQuote`.
+ */
 export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => {
   const title = TextKit.clip({ text: notice.title, max: 200 })
   const message = TextKit.clip({ text: notice.message, max: 400 })
@@ -56,10 +66,19 @@ export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => 
       }
     },
     TerminalNotifier: (terminalNotifier): Invocation => {
+      const canAct = terminalNotifier.actions !== false
       const actions =
-        notice.actions.length === 0 ? [] : ['-action', notice.actions.map(action => buttonLabel(action.label)).join(','), '-timeout', String(seconds ?? 300)]
+        !canAct || notice.actions.length === 0
+          ? []
+          : ['-action', notice.actions.map(action => buttonLabel(action.label)).join(','), '-timeout', String(seconds ?? 300)]
+      const open =
+        actions.length === 0 && notice.openUrl !== undefined && notice.openUrl !== ''
+          ? notice.openApp !== undefined && notice.openApp !== ''
+            ? ['-execute', plistText(`/usr/bin/open -a ${shellQuote(notice.openApp)} ${shellQuote(notice.openUrl)}`)]
+            : ['-open', plistText(notice.openUrl)]
+          : []
       const sound = notice.sound === undefined || notice.sound === null ? [] : ['-sound', plistText(notice.sound)]
-      return { command: terminalNotifier.command, args: ['-title', plistText(title), '-message', plistText(message), ...actions, ...sound] }
+      return { command: terminalNotifier.command, args: ['-title', plistText(title), '-message', plistText(message), ...actions, ...open, ...sound] }
     },
     Osascript: (osascript): Invocation => {
       const sound = notice.sound === undefined || notice.sound === null ? '' : ` sound name "${appleScriptText(notice.sound)}"`
@@ -85,6 +104,6 @@ export const clickedAction = (backend: Backend, stdout: string, actions: Readonl
   const answer = stdout.trim()
   if (answer === '' || answer.startsWith('@')) return undefined
   if (backend._tag === 'NotifySend' && backend.actions) return actions.find(action => action.id === answer)
-  if (backend._tag === 'TerminalNotifier') return actions.find(action => buttonLabel(action.label) === answer)
+  if (backend._tag === 'TerminalNotifier' && backend.actions !== false) return actions.find(action => buttonLabel(action.label) === answer)
   return undefined
 }

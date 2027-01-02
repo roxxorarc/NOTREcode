@@ -10,6 +10,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { awaitApproval, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Queue, Schema } from 'effect'
 import { type OsNotificationOutcome, osNotificationsPlugin } from '../src/index.ts'
 
@@ -138,6 +139,18 @@ describe('the one desktop delivery system shows inbox rows', () => {
       // Nothing signals an absence: the second popup a double delivery would fork is scheduled by now, so one short wait
       // proves it never comes.
       assert.isTrue(Option.isNone(yield* Effect.timeoutOption(Queue.take(outcomes), '1 second')), 'and not twice')
+    }),
+  )
+
+  scenario('a run popup in a named thread includes the thread title alongside the status', { desktop: true }, ({ kernel, outcomes, calls }) =>
+    Effect.gen(function* () {
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Deploy API' }).pipe(withInvocation(owner))
+      const run = yield* kernel.invoke(runsStart, { kind: 'fixture.approval', input: { label: 'deploy' }, threadId: thread.id }).pipe(withInvocation(owner))
+      assert.strictEqual(run.state, 'waitingApproval')
+      assert.deepStrictEqual(yield* Queue.take(outcomes), { _tag: 'Shown', backend: 'Command' })
+      const lines = yield* calls
+      assert.strictEqual(lines.length, 1)
+      assert.include(lines[0] ?? '', 'Needs you: fixture.approval · Deploy API | approve deploy')
     }),
   )
 })

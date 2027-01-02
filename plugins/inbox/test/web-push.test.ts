@@ -140,6 +140,28 @@ describe('push payload', () => {
       assert.strictEqual(decoded.tag, 'row-1')
     }),
   )
+
+  it('points a thread row without an explicit url at /?thread=<id> so tapping opens that thread', () => {
+    const payload = WebPushPayload.ofItem({
+      item: {
+        id: 'row-1',
+        participant: aliceRef,
+        thread: 't/1',
+        runId: null,
+        kind: 'finished',
+        needsYou: false,
+        title: 'Turn finished',
+        body: 'Done',
+        url: null,
+        source: null,
+        status: 'unread',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      route: { category: 'finished', channels: ['push'], sound: null },
+    })
+    assert.strictEqual(payload.url, '/?thread=t%2F1')
+  })
 })
 
 describe('web push subscriptions and delivery against a local push service', () => {
