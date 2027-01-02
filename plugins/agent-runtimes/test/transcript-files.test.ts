@@ -1,12 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Exit, Fiber, FileSystem, Path } from 'effect'
+import { TestClock } from 'effect/testing'
 import { Host } from '@notrecode/host/host'
 import { TranscriptRetention, visitTranscripts } from '../src/transcript-leftovers.ts'
-import { TranscriptFreeFloor, convertTranscript, holdTranscript, transcriptFiles, lockProfile } from '../src/transcript-files.ts'
+import { TranscriptFreeFloor, TranscriptLockWait, awaitLock, convertTranscript, holdTranscript, transcriptFiles, lockProfile } from '../src/transcript-files.ts'
 
 /** The tests' temporary folder may be a small tmpfs: the free-space floor has a test of its own below. */
 const anyDisk = Effect.provideService(TranscriptFreeFloor, 0)
+/** A lock held by a test fails at once; only the bounded-wait test below waits, on the TestClock. */
+const noLockWait = Effect.provideService(TranscriptLockWait, 0)
 
 it.live('managed transcripts survive gzip and restore under the launch lease, with corruption and concurrent starts blocked', () =>
   Effect.gen(function* () {
@@ -49,7 +52,7 @@ it.live('managed transcripts survive gzip and restore under the launch lease, wi
     assert.isTrue(yield* Effect.isFailure(Effect.scoped(resume)))
     assert.isTrue(yield* fs.exists(archive))
     assert.isFalse(yield* fs.exists(file))
-  }).pipe(Effect.scoped, anyDisk, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
 )
 
 it('requires separate opt-ins, honors pins and never deletes uncompressed history', () => {
@@ -103,7 +106,7 @@ it.live('rechecks profile ownership, readers, pins and archive expiry on a fresh
     assert.isEmpty((yield* visitTranscripts(home, compress, [{ account }], criteria, deletion)).items)
     assert.lengthOf((yield* visitTranscripts(home, expire, [{ account }], criteria, deletion)).items, 1)
     assert.isEmpty(yield* fs.readDirectory(dir))
-  }).pipe(Effect.scoped, anyDisk, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
 )
 
 it.live('refuses to compress when the conversion would leave less than the free-space floor', () =>
@@ -193,7 +196,7 @@ it.live('a process killed at any step of retention leaves nothing that blocks th
     assert.lengthOf((yield* visitTranscripts(home, { claudeCompressDays: 7 }, [{ account }], criteria, receipt)).items, 1)
     assert.isFalse(yield* fs.exists(reader))
     assert.isFalse(yield* fs.exists(file))
-  }).pipe(Effect.scoped, anyDisk, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
 )
 
 it.live('a session opened before markers named their process keeps its marker and transcript while its record is there', () =>
@@ -232,5 +235,61 @@ it.live('a session opened before markers named their process keeps its marker an
     assert.lengthOf((yield* visit(receipt)).items, 1)
     assert.isFalse(yield* fs.exists(reader))
     assert.isFalse(yield* fs.exists(file))
-  }).pipe(Effect.scoped, anyDisk, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
+)
+
+it.live('names the cause when a live lock or the free-space floor blocks a restore, not one message for both', () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const home = yield* fs.makeTempDirectoryScoped()
+    const profile = path.join(home, 'ai-accounts', 'profiles', 'claude', 'test')
+    const dir = path.join(profile, 'projects', '-scratch')
+    yield* fs.makeDirectory(dir, { recursive: true })
+    const session = '11111111-2222-3333-4444-555555555555'
+    yield* fs.writeFileString(path.join(dir, session + '.jsonl'), '{}\n')
+    const lock = path.join(profile, '.notre-retention-lock')
+    yield* fs.makeDirectory(lock)
+    yield* fs.writeFileString(path.join(lock, 'owner'), String(host.pid))
+    const locked = yield* Effect.flip(Effect.scoped(holdTranscript(home, profile, ['--resume', session])))
+    assert.strictEqual(locked._tag, 'TranscriptUnavailable')
+    assert.include(locked.message, 'locked')
+    yield* fs.remove(lock, { recursive: true })
+    const [entry] = yield* transcriptFiles(profile)
+    if (!entry) return assert.fail('missing scratch transcript')
+    const space = yield* Effect.flip(convertTranscript(entry).pipe(Effect.provideService(TranscriptFreeFloor, Number.MAX_SAFE_INTEGER)))
+    assert.strictEqual(space._tag, 'TranscriptUnavailable')
+    assert.include(space.message, 'free disk space')
+    assert.notStrictEqual(space.message, locked.message)
+  }).pipe(Effect.scoped, anyDisk, noLockWait, Effect.provide(NodeServices.layer)),
+)
+
+/** The error a held lock gives: the shape `lockProfile` fails with, so `awaitLock` reads it as a lock held by a live process. */
+const heldLock = Effect.fail({ reason: { _tag: 'AlreadyExists' as const } })
+
+it.effect('waits up to 15 s for a lock a live process holds, and a lock freed in time lets the next attempt through', () =>
+  Effect.gen(function* () {
+    let freed = false
+    let attempts = 0
+    const attempt = Effect.suspend(() => {
+      attempts += 1
+      return freed ? Effect.void : heldLock
+    })
+    const early = yield* Effect.forkChild(awaitLock(attempt))
+    yield* TestClock.adjust('5 seconds')
+    freed = true
+    yield* TestClock.adjust('1 second')
+    assert.isTrue(Exit.isSuccess(yield* Fiber.await(early)))
+
+    freed = false
+    attempts = 0
+    const late = yield* Effect.forkChild(Effect.flip(awaitLock(attempt)))
+    yield* TestClock.adjust('14 seconds')
+    assert.isUndefined(late.pollUnsafe())
+    yield* TestClock.adjust('2 seconds')
+    const error = yield* Fiber.join(late)
+    assert.strictEqual(error.reason._tag, 'AlreadyExists')
+    assert.isAtLeast(attempts, 50)
+  }).pipe(Effect.provide(NodeServices.layer)),
 )

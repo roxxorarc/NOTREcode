@@ -1,7 +1,8 @@
 import { Host } from '@notrecode/host/host'
 import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { Sha256 } from '@notrecode/transport/sha256'
-import { Clock, Context, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Context, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** The free bytes a conversion leaves on the transcript's file system: 15 GiB, the retention plan's floor. A test sets its own. */
 export const TranscriptFreeFloor = Context.Reference<number>('@notrecode/agent-runtimes/TranscriptFreeFloor', { defaultValue: () => 15 * 1024 ** 3 })
@@ -172,7 +173,13 @@ export const convertTranscript = Effect.fn('transcript convert')(function* (entr
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = path.dirname(entry.file)
-  if ((yield* freeDiskBytes(dir)) < (yield* TranscriptFreeFloor) + entry.originalSize + 1024 * 1024) return yield* unsafe()
+  const free = yield* freeDiskBytes(dir)
+  const floor = yield* TranscriptFreeFloor
+  if (free < floor + entry.originalSize + 1024 * 1024)
+    return yield* new TranscriptUnavailable({
+      message: `Not enough free disk space to restore this transcript: ${(free / 1024 ** 3).toFixed(1)} GiB free, ${(floor / 1024 ** 3).toFixed(1)} GiB must stay free.`,
+      hint: 'Free disk space on the drive that holds the managed profile, then retry the turn.',
+    })
   const temp = yield* fs.makeTempFileScoped({ directory: dir, prefix: tempPrefix })
   const expected = entry.hash ?? (yield* fingerprint(entry.file))
   const output = yield* Effect.scoped(
@@ -263,6 +270,47 @@ const settleDuplicate = Effect.fnUntraced(function* (matches: ReadonlyArray<Entr
   return [plain]
 })
 
+/**
+ * How long a turn waits for a lock a live process holds: a retention pass ends well inside it; one that does not is named in
+ * the log and the turn fails. A test sets its own.
+ */
+export const TranscriptLockWait = Context.Reference<Duration.Input>('@notrecode/agent-runtimes/TranscriptLockWait', {
+  defaultValue: () => Duration.seconds(15),
+})
+const lockPoll = Duration.millis(250)
+const isLockHeld = (error: { readonly reason: { readonly _tag: string } }) => error.reason._tag === 'AlreadyExists'
+
+/** Retries an attempt at the profile lock every 250 ms while a live process holds it, for the configured wait; other failures pass at once. */
+export const awaitLock = Effect.fn('transcript lock await')(function* <A, E extends { readonly reason: { readonly _tag: string } }, R>(
+  attempt: Effect.Effect<A, E, R>,
+) {
+  const wait = yield* TranscriptLockWait
+  return yield* attempt.pipe(Effect.retry({ schedule: Schedule.spaced(lockPoll).pipe(Schedule.upTo({ duration: wait })), while: isLockHeld }))
+})
+
+/** Names the process that holds the profile lock, by its pid, program and first argument (the rest may carry a secret), so the next case says who held it. */
+const logLockHolder = Effect.fnUntraced(function* (profile: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const owner = yield* fs.readFileString(path.join(profile, lockName, 'owner')).pipe(Effect.option)
+  const pid = Option.isSome(owner) ? Number(owner.value) : Number.NaN
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+  const command =
+    Option.isSome(spawner) && Number.isSafeInteger(pid) && pid > 0
+      ? yield* spawner.value.string(ChildProcess.make('ps', ['-ww', '-o', 'command=', '-p', String(pid)], { stdin: 'ignore' })).pipe(
+          Effect.map(text => text.trim().split(/\s+/u).slice(0, 2).join(' ')),
+          Effect.timeoutOption('2 seconds'),
+          Effect.map(Option.getOrElse(() => 'unreadable')),
+          Effect.orElseSucceed(() => 'unreadable'),
+        )
+      : 'unreadable'
+  yield* Effect.logWarning('the managed Claude profile lock is held by a live process: the turn waits, then fails', {
+    lock: path.join(profile, lockName),
+    pid: Number.isSafeInteger(pid) ? pid : null,
+    command,
+  })
+})
+
 export const holdTranscript = Effect.fn('transcript hold')(function* (home: string | null, profile: string | undefined, args: readonly string[]) {
   if (!home || !profile || !(yield* managedProfile(home, profile))) return
   const fs = yield* FileSystem.FileSystem
@@ -273,7 +321,20 @@ export const holdTranscript = Effect.fn('transcript hold')(function* (home: stri
   yield* Effect.acquireRelease(
     Effect.scoped(
       Effect.gen(function* () {
-        yield* lockProfile(profile)
+        yield* awaitLock(lockProfile(profile)).pipe(
+          Effect.tapError(error => (isLockHeld(error) ? logLockHolder(profile) : Effect.void)),
+          Effect.mapError(error =>
+            isLockHeld(error)
+              ? new TranscriptUnavailable({
+                  message: 'The managed Claude transcript is locked by another launch or a retention pass.',
+                  hint: 'Retry the turn in a moment. If it stays locked, stop the process that holds .notre-retention-lock in the managed profile, then retry.',
+                })
+              : new TranscriptUnavailable({
+                  message: `The managed Claude profile could not be locked: ${error.reason._tag}.`,
+                  hint: 'Check the managed profile folder permissions and free space, then retry the turn.',
+                }),
+          ),
+        )
         if (session && sessionName.test(session)) {
           const found = (yield* transcriptFiles(profile, session)).filter(entry => entry.session === session)
           const matches = found.length > 1 ? yield* settleDuplicate(found) : found

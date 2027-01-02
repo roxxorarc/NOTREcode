@@ -240,12 +240,13 @@ const start = Effect.fn('keeper start')(function* (
     })
   // The reader marker bridges both keeper implementations until their durable record is visible.
   yield* holdTranscript(spec.home, spec.env.CLAUDE_CONFIG_DIR, spec.args).pipe(
-    Effect.mapError(
-      () =>
-        new ExternalAgentFailure({
-          message: 'The managed Claude transcript is busy or could not be restored.',
-          hint: 'Check the managed profile and available space, then retry the turn.',
-        }),
+    Effect.mapError(error =>
+      error._tag === 'TranscriptUnavailable'
+        ? new ExternalAgentFailure({ message: error.message, hint: error.hint })
+        : new ExternalAgentFailure({
+            message: 'The managed Claude transcript could not be restored.',
+            hint: 'Check the managed profile and available space, then retry the turn.',
+          }),
     ),
   )
   const { program, ...rest } = spec
