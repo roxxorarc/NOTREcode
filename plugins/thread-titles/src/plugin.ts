@@ -1,4 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -132,6 +133,20 @@ const subagentThreadOf = (kernel: KernelShape, threadId: string) =>
     Effect.orElseSucceed(() => false),
   )
 
+/** The contribution that answers `threads.suggestTitle` unless a plugin replaces it: this plugin's own model call. */
+const ownTitleModel = 'thread-titles/model'
+
+/**
+ * Whether this plugin's own model call answers `threads.suggestTitle` here, or a plugin replaced it (Local titles, a rule,
+ * another prompt): the plan names its winner `<plugin>/<name>`. A plan nobody can explain counts as our own, so a seam that
+ * was not replaced never spends a model call nobody chose.
+ */
+const answersWithOwnModel = (kernel: KernelShape, invocation: Invocation) =>
+  kernel.explain(threadsSuggestTitle, invocation).pipe(
+    Effect.option,
+    Effect.map(plan => Option.match(plan, { onNone: () => true, onSome: explained => explained.impl.winner === ownTitleModel })),
+  )
+
 const generateTitle = (config: ThreadTitlesConfigInput, running: Set<string>) => (input: typeof threadsGenerateTitle.input.Type) =>
   Effect.suspend(() =>
     Effect.gen(function* () {
@@ -147,7 +162,9 @@ const generateTitle = (config: ThreadTitlesConfigInput, running: Set<string>) =>
         if (thread.archivedAt !== null)
           return yield* new ThreadArchived({ thread: thread.id, hint: 'archived threads only read; `threads.unarchive` restores them' })
         const routes = TitleRoutes.enabled(config)
-        if (routes.length === 0)
+        // Only a source that calls a model of its own has a route to miss: one that replaced the seam (Local titles) brings
+        // its model with it and answers with no route chosen.
+        if (routes.length === 0 && (yield* answersWithOwnModel(kernel, yield* CurrentInvocation)))
           return yield* new ThreadTitleModelNotChosen({
             message: 'No title model is chosen.',
             hint: 'Choose one in Settings › Plugins › Generated titles.',
@@ -160,7 +177,8 @@ const generateTitle = (config: ThreadTitlesConfigInput, running: Set<string>) =>
               Effect.fail(new ThreadTitleUnavailable({ message: `the title model ${configured} could not answer: ${error.message}`, hint: error.hint })),
             ),
           )
-        const model = suggestion.model ?? configured
+        // A source that calls no model of its own (Local titles) names itself, so the result says who answered either way.
+        const model = suggestion.model ?? (configured === '' ? suggestion.suggestedBy : configured)
         if (suggestion.title === thread.title)
           return {
             thread: thread.id,

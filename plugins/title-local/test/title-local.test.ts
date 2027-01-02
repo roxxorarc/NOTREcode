@@ -8,7 +8,7 @@ import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type HealthEntry, healthList, healthReport, type HealthReportInput } from '@notrecode/runtime-contracts/health'
-import { threadsRetitle, threadsSuggestTitle } from '@notrecode/thread-titles/contracts'
+import { threadsGenerateTitle, threadsRetitle, threadsSuggestTitle } from '@notrecode/thread-titles/contracts'
 import { threadTitlesPlugin } from '@notrecode/thread-titles'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsCreate, threadsGet, ThreadTitles } from '@notrecode/threads/contracts'
@@ -98,6 +98,18 @@ describe('title-local', () => {
         const answer = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Fixed.' }] }).pipe(withInvocation(agent))
         const retitled = yield* kernel.invoke(threadsRetitle, { thread: thread.id, answer: answer.id }).pipe(withInvocation(alice))
         assert.deepStrictEqual(retitled, { title: 'Fix login redirect', renamed: true, skipped: null })
+        assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).title, 'Fix login redirect')
+      }),
+    )
+  })
+
+  it.effect('answers a title a person asks for through Generate title, with no title model chosen', () => {
+    const open: OpenTitleModel = () => Effect.succeed({ session: scriptedModel([]), tokenizer })
+    return withKernel(titleLocalPlugin({ folder: '/models/title' }, open), kernel =>
+      Effect.gen(function* () {
+        const thread = yield* started(kernel, 'the login page redirect loops')
+        const generated = yield* kernel.invoke(threadsGenerateTitle, { thread: thread.id }).pipe(withInvocation(alice))
+        assert.deepInclude(generated, { thread: thread.id, title: 'Fix login redirect', outcome: 'renamed', model: 'title-local/model' })
         assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id })).title, 'Fix login redirect')
       }),
     )
