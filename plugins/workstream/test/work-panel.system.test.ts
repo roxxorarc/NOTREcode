@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { jj } from '@notrecode/kernel-test/child'
-import { Clock, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Path, Schema, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   builtCli,
@@ -20,8 +20,8 @@ import {
 /**
  * The Workstreams panel and the thread's Workstream card on the real dev app, at 1280 and 390 px
  * (plugins/workstream/README.md), over a scratch jj repository whose trunk landed two items and an ask with
- * `Work-Done` and `Changelog:` trailers, with one built commit off trunk, a decision waiting for the person, two threads
- * working on it, and the sample worklist (`**NOT STARTED** what — where` lines) so the list
+ * `Work-Done` and `Changelog:` trailers, with one built commit off trunk, a decision waiting for the person, one thread
+ * running on it and two drafts linked to it, and the sample worklist (`**NOT STARTED** what — where` lines) so the list
  * is as long and as worded as the owner's.
  *
  * Before any thread exists the fresh installation already offers it: `workstream` ships on, and the plugin declares the
@@ -95,6 +95,8 @@ const asksFile = (landedRev: string) =>
 
 const ThreadCreated = Schema.Struct({ id: Schema.String })
 const decodeThread = Schema.decodeUnknownEffect(Schema.fromJsonString(ThreadCreated))
+/** The thread `threads.create` opened, as the server's own operation channel answers it. */
+const decodeCreated = Schema.decodeUnknownEffect(ThreadCreated)
 
 /** A jj repository whose `main` is trunk: two items and an ask landed with trailers, one item built off trunk. */
 const seedRepository = (project: string) =>
@@ -376,7 +378,28 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
           const project = path.join(scratch, 'project')
           yield* fs.makeDirectory(project, { recursive: true })
           yield* seedRepository(project)
-          const { open, pageErrors, home } = yield* openSession('[]', { devArgs: ['--project', project] })
+          // A row is in progress while a thread linked to it works (0e94a99c7edd): the sticky thread runs a turn that a
+          // gate file holds open for the whole walk, and the two other threads stay drafts.
+          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-work-panel-run-' })
+          const gate = path.join(gates, 'release')
+          const asked = 'Start the sticky scroll headers'
+          const turns = JSON.stringify([
+            {
+              match: asked,
+              toolCalls: [
+                {
+                  name: 'shell_run',
+                  params: {
+                    onTimeout: 'kill',
+                    timeoutMs: 600_000,
+                    command: `while [ ! -e ${gate} ] && [ -d ${gates} ]; do sleep 0.05; done; echo released`,
+                  },
+                },
+              ],
+            },
+            { match: asked, text: ['Done.'] },
+          ])
+          const { open, pageErrors, home, invoke } = yield* openSession(turns, { devArgs: ['--project', project] })
           const at = { home, cwd: project }
           const workShot = shoot({ fs, path, directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
 
@@ -413,7 +436,23 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
           )
           yield* Effect.promise(() => wide.close())
 
-          const sticky = (yield* decodeThread(yield* notre({ ...at, args: ['threads', 'new', 'Sticky scroll headers', '--json'] }))).id
+          // The held turn needs the shell tool, and an installation that answers its own approval at once.
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'], model: 'scripted/default' }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
+          // A command stays in its turn however slow the host is, so the thread works while every viewport is read.
+          yield* invoke('config.set', { key: 'tools.shellDetachAfterMs', value: 0 })
+          const sticky = (yield* decodeCreated(yield* invoke('threads.create', { title: 'Sticky scroll headers', message: asked, project }))).id
+          yield* invoke('agent.run', { threadId: sticky, agent: 'default', wait: false })
+          // The board reads a row's stage from the thread's placement facts: wait for the turn to work before it reads.
+          const Placed = Schema.Struct({ facts: Schema.Array(Schema.Struct({ thread: Schema.String, state: Schema.String })) })
+          yield* invoke('threads.facts', { threads: [sticky] }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Placed)),
+            Effect.repeat({
+              until: facts => facts.facts.some(fact => fact.thread === sticky && fact.state === 'working'),
+              schedule: Schedule.spaced('250 millis'),
+            }),
+            Effect.timeout('60 seconds'),
+          )
           const highlight = (yield* decodeThread(yield* notre({ ...at, args: ['threads', 'new', 'Highlighting pass', '--json'] }))).id
           const wrap = (yield* decodeThread(yield* notre({ ...at, args: ['threads', 'new', 'Wrap long lines', '--json'] }))).id
           yield* notre({ ...at, args: ['workstream', 'link', '--thread', sticky, '--nodes', '["tm000004"]', '--root', project] })
@@ -1022,7 +1061,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* workShot(page, `work-${viewport.name}-05-changelog.png`)
             yield* pick(page, '[data-work-view="list"]')
 
-            // Both threads are drafts (nothing sent yet), folded in the list: the palette finds a thread by its title.
+            // The highlighting thread is a draft (nothing sent yet): the palette finds a thread by its title.
             yield* pressKey(page, `${modKey}+k`)
             yield* fill(page, '#palette-input', 'Highlighting pass')
             const threadRow = page.locator('#palette-list [role="option"]', { hasText: 'Highlighting pass' }).first()
