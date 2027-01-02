@@ -2,10 +2,11 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { openHealth, reportHealth } from '@notrecode/runtime-contracts/health'
 import { LocalModelUnavailable } from '@notrecode/title-local/onnx-runtime'
-import { type AskKind, workstreamAsksSort } from '@notrecode/workstream/contracts'
+import { workstreamAsksSort } from '@notrecode/workstream/contracts'
 import { Clock, Duration, Effect, type FileSystem, type Path, RcRef, Semaphore } from 'effect'
 import { type AskSorterLocalConfig, defaultKeepMinutes, defaultThreads } from './config.ts'
-import { type Ask, type OpenAskSorter, openFolderSorter } from './model.ts'
+import { type OpenAskSorter, openFolderSorter } from './model.ts'
+import { type CutOffs, type Reading, secondOpinion } from './opinion.ts'
 
 /** Asks are read in the background, with nobody watching, so a model that does not load goes to Health, which tells the inbox. */
 const healthSource = 'ask-sorter-local.model'
@@ -34,11 +35,13 @@ const retryAfterMillis = 5 * 60_000
 /** What the model said of an ask is kept: its words do not change. */
 const keepAtMost = 5000
 
-const keyOf = (ask: Ask) => `${ask.before ?? ''}\u0000${ask.text}`
+interface Ask {
+  readonly text: string
+}
 
 /**
- * Local ask sorter: a small model on this machine says what each ask wants in place of the word lists of `workstream`, which
- * know English only. A list never waits for it: the words answer for an ask it has not read, and `wait` has it read.
+ * Local ask sorter: a small model on this machine is a second opinion on the word lists of `workstream`. They decide, and it
+ * overrules them where it is sure. A list never waits for it: the words answer for an ask it has not read, and `wait` has it read.
  * Off by default; the model loads for the first new ask and is freed `keepMinutes` after the last one.
  */
 export const askSorterLocalPlugin = (config: AskSorterLocalConfig = {}, open: OpenAskSorter = openFolderSorter) =>
@@ -49,26 +52,26 @@ export const askSorterLocalPlugin = (config: AskSorterLocalConfig = {}, open: Op
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       const folder = config.folder
       const reading = yield* Semaphore.make(1)
-      const known = new Map<string, AskKind>()
+      const known = new Map<string, Reading & { readonly cutOffs: CutOffs }>()
       let failedAt: number | undefined
       const model = yield* RcRef.make({
         acquire: folder === undefined ? Effect.fail(noFolder) : open(folder, config.threads ?? defaultThreads).pipe(Effect.tap(() => reportLoaded)),
         idleTimeToLive: Duration.minutes(config.keepMinutes ?? defaultKeepMinutes),
       })
 
-      const unread = (asks: ReadonlyArray<Ask>) => [...new Map(asks.filter(ask => !known.has(keyOf(ask))).map(ask => [keyOf(ask), ask])).values()]
+      const unread = (asks: ReadonlyArray<Ask>) => [...new Set(asks.map(ask => ask.text).filter(text => !known.has(text)))]
 
       const readAll = (asks: ReadonlyArray<Ask>) =>
         Effect.gen(function* () {
           const left = unread(asks)
           if (left.length === 0) return
-          const read = yield* RcRef.get(model)
+          const { read, cutOffs } = yield* RcRef.get(model)
           if (known.size + left.length > keepAtMost) {
             // The asks of this call stay, or its own answer would miss them.
-            const wanted = new Set(asks.map(keyOf))
+            const wanted = new Set(asks.map(ask => ask.text))
             for (const key of known.keys()) if (!wanted.has(key)) known.delete(key)
           }
-          yield* Effect.forEach(left, ask => Effect.map(read(ask), kind => known.set(keyOf(ask), kind)), { discard: true })
+          yield* Effect.forEach(left, text => Effect.map(read(text), reading => known.set(text, { ...reading, cutOffs })), { discard: true })
           failedAt = undefined
         }).pipe(
           Effect.scoped,
@@ -95,8 +98,8 @@ export const askSorterLocalPlugin = (config: AskSorterLocalConfig = {}, open: Op
 
               return {
                 kinds: words.kinds.map((kind, index) => {
-                  const ask = input.asks[index]
-                  return (ask === undefined ? undefined : known.get(keyOf(ask))) ?? kind
+                  const reading = known.get(input.asks[index]?.text ?? '')
+                  return reading === undefined ? kind : secondOpinion(kind, reading, reading.cutOffs)
                 }),
                 waiting: resting ? 0 : unread(input.asks).length,
               }

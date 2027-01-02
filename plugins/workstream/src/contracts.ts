@@ -728,14 +728,9 @@ export const workstreamAsksSort = defineOperation({
   id: 'workstream.asks.sort',
   kind: 'query',
   description:
-    'What each of these asks wants, in their order: question (an answer), request (work) or agreement (nothing). By default word lists decide, English only; a plugin may answer with a model. Such a plugin answers at once with the words for the asks its model has not read and counts them in waiting, unless wait is true. Read-only.',
+    'What each of these asks wants, in their order: question (an answer), request (work) or agreement (nothing). By default word lists decide, English only; a plugin may have a model correct them. Such a plugin answers at once with the words for the asks its model has not read and counts them in waiting, unless wait is true. Read-only.',
   input: Schema.Struct({
-    asks: Schema.Array(
-      Schema.Struct({
-        text: Schema.String,
-        before: Schema.optionalKey(Schema.String).annotate({ description: 'What the message around the ask said.' }),
-      }),
-    ),
+    asks: Schema.Array(Schema.Struct({ text: Schema.String })),
     wait: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Answer once every ask was read, however long that takes.' }),
   }),
   output: Schema.Struct({

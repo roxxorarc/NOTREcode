@@ -51,7 +51,10 @@ describe('the Questions list with the local ask sorter', () => {
       /** The model reads nothing until the first list was seen. */
       const listed = yield* Deferred.make<void>()
       const open: OpenAskSorter = () =>
-        Effect.succeed(ask => Deferred.await(listed).pipe(Effect.as(ask.text.includes('also sorts') ? ('request' as const) : ('question' as const))))
+        Effect.succeed({
+          read: text => Deferred.await(listed).pipe(Effect.as({ question: text.includes('also sorts') ? 0.01 : 0.9, otherwise: 'request' as const })),
+          cutOffs: { dropBelow: 0.1, addFrom: 0.8 },
+        })
       const kernel = yield* makeKernelWithBus([
         threadsPlugin,
         runningIn(root),

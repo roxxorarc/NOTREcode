@@ -4,7 +4,7 @@
     {
       "id": "local-ask-sorter",
       "title": "A small model on this machine finds which asks wait for an answer",
-      "summary": "Off by default. Once turned on with a model folder set, a small classifier run through onnxruntime-node says for each ask whether it is a question, a request or an agreement (workstream.asks.sort), in place of the word lists. The Questions list shows the questions. The list never waits for the model: an ask it has not read yet is sorted by its words, is read in the background, and an open list refreshes when the answer differs. Each ask is read once and the model leaves memory ask-sorter-local.keepMinutes minutes after the last one (default 5). With no folder, no runtime or a broken file the word lists go on sorting, Health names the fix, and the load is tried again after five minutes. Catching asks in a message keeps the word lists. Nothing is downloaded.",
+      "summary": "Off by default. Once turned on with a model folder set, a small classifier run through onnxruntime-node is a second opinion on the word lists (workstream.asks.sort): it takes an ask out of the Questions list when it is sure it is no question, and adds one the words missed when it is sure it is. It reads the ask alone, not the message around it. The list never waits for the model: an ask it has not read yet is sorted by its words, is read in the background, and an open list refreshes when the answer differs. Each ask is read once and the model leaves memory ask-sorter-local.keepMinutes minutes after the last one (default 5). With no folder, no runtime or a broken file the word lists go on sorting, Health names the fix, and the load is tried again after five minutes. Catching asks in a message keeps the word lists. Nothing is downloaded.",
       "surfaces": ["agent"],
       "operations": ["workstream.asks.sort"],
       "settings": ["ask-sorter-local.folder", "ask-sorter-local.keepMinutes", "ask-sorter-local.threads"],
@@ -24,6 +24,11 @@
           "kind": "unit",
           "file": "plugins/ask-sorter-local/test/ask-sorter-local.test.ts",
           "test": "frees the model after the minutes the setting names"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ask-sorter-local/test/tokenizer.test.ts",
+          "test": "overrules the words only where the model is sure"
         },
         {
           "kind": "unit",

@@ -1,25 +1,25 @@
 import { floatData, LocalModelUnavailable, openOnnxRuntime } from '@notrecode/title-local/onnx-runtime'
 import { AskKind } from '@notrecode/workstream/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { CutOffs, type Reading, readingOf } from './opinion.ts'
 import { makeAskTokenizer } from './tokenizer.ts'
 
-export interface Ask {
-  readonly text: string
-  /** What the message around the ask said. */
-  readonly before?: string
+interface AskSorter {
+  readonly read: (text: string) => Effect.Effect<Reading, LocalModelUnavailable>
+  readonly cutOffs: CutOffs
 }
 
-/** Says what one ask wants. */
-type ReadAsk = (ask: Ask) => Effect.Effect<AskKind, LocalModelUnavailable>
-
 /** Opens the model of `folder`; closing the scope frees its memory. */
-export type OpenAskSorter = (folder: string, threads: number) => Effect.Effect<ReadAsk, LocalModelUnavailable, FileSystem.FileSystem | Path.Path | Scope.Scope>
+export type OpenAskSorter = (
+  folder: string,
+  threads: number,
+) => Effect.Effect<AskSorter, LocalModelUnavailable, FileSystem.FileSystem | Path.Path | Scope.Scope>
 
 const ModelShape = Schema.Struct({
   /** What the outputs stand for, in order. */
   labels: Schema.NonEmptyArray(AskKind),
+  cutOffs: CutOffs,
   maxTokens: Schema.Int,
-  maxContextTokens: Schema.Int,
   classId: Schema.Int,
   separatorId: Schema.Int,
   wholePieces: Schema.Array(Schema.Int),
@@ -33,11 +33,10 @@ const clipped = (ids: ReadonlyArray<number>, room: number) => {
   return [...ids.slice(0, head), ...ids.slice(ids.length - (room - head))]
 }
 
-/** What the model reads, as it was trained: the end of what came before, then the ask, each closed by the separator. */
-export const inputIds = (encode: (text: string) => ReadonlyArray<number>, shape: Omit<ModelShape, 'labels' | 'wholePieces'>, ask: Ask) => [
+/** What the model reads, as it was trained: the ask alone, never the message around it. */
+export const inputIds = (encode: (text: string) => ReadonlyArray<number>, shape: Pick<ModelShape, 'classId' | 'separatorId' | 'maxTokens'>, text: string) => [
   shape.classId,
-  ...(ask.before === undefined ? [] : [...encode(ask.before).slice(-shape.maxContextTokens), shape.separatorId]),
-  ...clipped(encode(ask.text), shape.maxTokens),
+  ...clipped(encode(text), shape.maxTokens),
   shape.separatorId,
 ]
 
@@ -57,9 +56,9 @@ export const openFolderSorter: OpenAskSorter = Effect.fn('ask sorter model open'
   const runtime = yield* openOnnxRuntime({ threads, failed })
   const session = yield* runtime.open(path.join(folder, 'model.onnx'))
 
-  return ask =>
+  const readAsk = (text: string) =>
     Effect.gen(function* () {
-      const ids = inputIds(tokenizer.encode, shape, ask)
+      const ids = inputIds(tokenizer.encode, shape, text)
       const dims = [1, ids.length]
       const outputs = yield* runtime.run(session, {
         input_ids: runtime.int64(ids, dims),
@@ -70,6 +69,8 @@ export const openFolderSorter: OpenAskSorter = Effect.fn('ask sorter model open'
       })
       const scores = yield* Effect.try({ try: () => floatData(outputs['logits'], 'logits'), catch: failed })
 
-      return shape.labels.reduce((best, label, index) => ((scores[index] ?? -Infinity) > (scores[shape.labels.indexOf(best)] ?? -Infinity) ? label : best))
+      return readingOf(shape.labels, scores)
     })
+
+  return { read: readAsk, cutOffs: shape.cutOffs }
 })

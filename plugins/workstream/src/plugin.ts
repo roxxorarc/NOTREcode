@@ -2217,12 +2217,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const sorted = yield* PubSub.sliding<void>(1)
       const sorting = yield* Semaphore.make(1)
       /** The asks that wait for an answer. A model's answer may come later: the words decide until then. */
-      const askingForAnswer = <Row extends { readonly text: string; readonly body?: string }>(rows: ReadonlyArray<Row>) =>
+      const askingForAnswer = <Row extends { readonly text: string }>(rows: ReadonlyArray<Row>) =>
         Effect.gen(function* () {
           if (rows.length === 0) return []
           const kernel = yield* Kernel
-          // An ask's body is what the message around it said.
-          const asks = rows.map(row => ({ text: row.text, ...(row.body === undefined ? {} : { before: row.body }) }))
+          const asks = rows.map(row => ({ text: row.text }))
           const byWords = { kinds: asks.map(ask => AskLanguage.kind(ask.text)), waiting: 0 }
           const now = yield* kernel.invoke(workstreamAsksSort, { asks }).pipe(Effect.orElseSucceed(() => byWords))
           if (now.waiting > 0)

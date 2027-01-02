@@ -11,12 +11,17 @@ import { LocalModelUnavailable } from '@notrecode/title-local/onnx-runtime'
 import { workstreamAsksSort } from '@notrecode/workstream/contracts'
 import { Effect, Semaphore } from 'effect'
 import { TestClock } from 'effect/testing'
-import type { Ask, OpenAskSorter } from '../src/model.ts'
+import type { OpenAskSorter } from '../src/model.ts'
+import type { Reading } from '../src/opinion.ts'
 import { askSorterLocalPlugin } from '../src/plugin.ts'
 
 const alice = human('alice')
 
-/** The word lists' place: everything is a request to them. */
+const cutOffs = { dropBelow: 0.1, addFrom: 0.8 }
+const sure: Reading = { question: 0.9, otherwise: 'request' }
+const sorter = (read: (text: string) => Effect.Effect<Reading>) => ({ read, cutOffs })
+
+/** The word lists' place: a question mark makes a question, all else is a request. */
 const words = definePlugin({
   id: 'words',
   version: '0.0.0',
@@ -25,7 +30,7 @@ const words = definePlugin({
     contribute(workstreamAsksSort).impl({
       name: 'words',
       strength: 'default',
-      run: input => Effect.succeed({ kinds: input.asks.map(() => 'request' as const), waiting: 0 }),
+      run: input => Effect.succeed({ kinds: input.asks.map(ask => (ask.text.endsWith('?') ? ('question' as const) : ('request' as const))), waiting: 0 }),
     }),
   ]),
 })
@@ -77,30 +82,31 @@ const withSorter = <A, E>(
     return yield* use(kernel)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-const sort = (kernel: KernelShape, asks: ReadonlyArray<Ask>, wait = false) =>
-  kernel.invoke(workstreamAsksSort, { asks, ...(wait ? { wait } : {}) }).pipe(withInvocation(alice))
+const sort = (kernel: KernelShape, asks: ReadonlyArray<string>, wait = false) =>
+  kernel.invoke(workstreamAsksSort, { asks: asks.map(text => ({ text })), ...(wait ? { wait } : {}) }).pipe(withInvocation(alice))
 
-const faster: Ask = { text: 'tell me which one is faster' }
-const filter: Ask = { text: 'add a filter', before: 'the list is long' }
+const faster = 'tell me which one is faster'
+const filter = 'add a filter'
+const byDate = 'could it also sort by date?'
 
 describe('ask-sorter-local', () => {
   it.effect('answers with the words at once, and with the model for the asks it has read', () => {
-    const read: Array<Ask> = []
-    const open: OpenAskSorter = () => Effect.succeed(ask => Effect.sync(() => (read.push(ask), ask === filter ? 'request' : 'question')))
+    const read: Array<string> = []
+    const shares = new Map([
+      [faster, 0.9],
+      [filter, 0.7],
+      [byDate, 0.05],
+    ])
+    const open: OpenAskSorter = () =>
+      Effect.succeed(sorter(text => Effect.sync(() => (read.push(text), { question: shares.get(text) ?? 0.5, otherwise: 'request' as const }))))
     return withSorter({ folder: '/models/asks' }, open, kernel =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* sort(kernel, [faster, filter]), { kinds: ['request', 'request'], waiting: 2 })
+        assert.deepStrictEqual(yield* sort(kernel, [faster, filter, byDate]), { kinds: ['request', 'request', 'question'], waiting: 3 })
         assert.deepStrictEqual(read, [], 'a list never waits for the model')
 
-        const answered = yield* sort(kernel, [faster, { ...filter, before: 'another message' }, faster], true)
-        assert.deepStrictEqual(answered, { kinds: ['question', 'question', 'question'], waiting: 0 })
-        assert.deepStrictEqual(read, [faster, { ...filter, before: 'another message' }], 'the same ask is read once')
-
-        assert.deepStrictEqual(
-          yield* sort(kernel, [faster, filter]),
-          { kinds: ['question', 'request'], waiting: 1 },
-          'what came before counts as part of the ask',
-        )
+        const answered = yield* sort(kernel, [faster, filter, byDate, faster], true)
+        assert.deepStrictEqual(answered, { kinds: ['question', 'request', 'request', 'question'], waiting: 0 })
+        assert.deepStrictEqual(read, [faster, filter, byDate], 'the same ask is read once')
       }),
     )
   })
@@ -111,14 +117,16 @@ describe('ask-sorter-local', () => {
     return Effect.gen(function* () {
       const gate = yield* Semaphore.make(1)
       const open: OpenAskSorter = () =>
-        Effect.succeed(() =>
-          Effect.gen(function* () {
-            most = Math.max(most, ++atOnce)
-            yield* gate.withPermit(Effect.yieldNow)
-            atOnce--
+        Effect.succeed(
+          sorter(() =>
+            Effect.gen(function* () {
+              most = Math.max(most, ++atOnce)
+              yield* gate.withPermit(Effect.yieldNow)
+              atOnce--
 
-            return 'question' as const
-          }),
+              return sure
+            }),
+          ),
         )
       yield* withSorter({ folder: '/models/asks' }, open, kernel =>
         Effect.all([sort(kernel, [faster], true), sort(kernel, [filter], true)], { concurrency: 'unbounded' }),
@@ -132,7 +140,7 @@ describe('ask-sorter-local', () => {
     let broken = true
     const open: OpenAskSorter = () =>
       Effect.suspend(() =>
-        broken ? Effect.fail(new LocalModelUnavailable({ message: 'no file', hint: 'Copy it.' })) : Effect.succeed(() => Effect.succeed('question' as const)),
+        broken ? Effect.fail(new LocalModelUnavailable({ message: 'no file', hint: 'Copy it.' })) : Effect.succeed(sorter(() => Effect.succeed(sure))),
       )
     return withSorter(
       { folder: '/models/asks' },
@@ -173,7 +181,7 @@ describe('ask-sorter-local', () => {
     const log: Array<string> = []
     const open: OpenAskSorter = () =>
       Effect.acquireRelease(
-        Effect.sync(() => (log.push('load'), () => Effect.succeed('question' as const))),
+        Effect.sync(() => (log.push('load'), sorter(() => Effect.succeed(sure)))),
         () => Effect.sync(() => log.push('free')),
       )
     return withSorter({ folder: '/models/asks', keepMinutes: 10 }, open, kernel =>
