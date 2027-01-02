@@ -21,10 +21,10 @@ interface JjCheckpointState {
 
 export interface Jj {
   readonly state: (cwd: string) => Effect.Effect<JjCheckpointState, CheckpointRepoFailed>
-  /** Files that differ from `fromCommit` in the working copy, with how they changed. */
-  readonly diff: (cwd: string, fromCommit: string) => Effect.Effect<ReadonlyArray<FileChange>, CheckpointRepoFailed>
-  /** The unified (`--git`) patch from `fromCommit` to the working copy, bounded by the runner's output cap. */
-  readonly patch: (cwd: string, fromCommit: string) => Effect.Effect<string, CheckpointRepoFailed>
+  /** Files that differ from `fromCommit` in the working copy, or in the commit `to`, with how they changed. */
+  readonly diff: (cwd: string, fromCommit: string, to?: string) => Effect.Effect<ReadonlyArray<FileChange>, CheckpointRepoFailed>
+  /** The unified (`--git`) patch from `fromCommit` to the working copy, or to the commit `to`, bounded by the runner's output cap, with `context` unchanged lines around each change (jj's own when left out). */
+  readonly patch: (cwd: string, fromCommit: string, to?: string, context?: number) => Effect.Effect<string, CheckpointRepoFailed>
   /** Restores every path of the working copy to `commit` (JJ keeps the old commits, so this is exact). */
   readonly restore: (cwd: string, commit: string) => Effect.Effect<void, CheckpointRepoFailed>
   /** Whether the working copy holds a conflict after a restore. */
@@ -32,6 +32,13 @@ export interface Jj {
 }
 
 // `--summary` prints one line per file: the letter for the change, a space, then the path.
+/** Where a moved or copied file is now: jj writes both ends in one path, `src/{old => new}/a.ts`. */
+const movedPath = (path: string): string =>
+  path
+    .replace(/\{.* => (.*)\}/u, '$1')
+    .replace('//', '/')
+    .replace(/^\//u, '')
+
 const parseSummary = (output: string): ReadonlyArray<FileChange> =>
   output
     .split('\n')
@@ -42,7 +49,8 @@ const parseSummary = (output: string): ReadonlyArray<FileChange> =>
       const path = line.slice(2)
       if (letter === 'A') return [{ path, change: 'added' }]
       if (letter === 'D') return [{ path, change: 'removed' }]
-      if (letter === 'M' || letter === 'R' || letter === 'C') return [{ path, change: 'modified' }]
+      if (letter === 'M') return [{ path, change: 'modified' }]
+      if (letter === 'R' || letter === 'C') return [{ path: movedPath(path), change: 'modified' }]
       return []
     })
 
@@ -75,9 +83,11 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
         const [changeId = '', commitId = ''] = ids.split('\t')
         return { operationId, changeId, commitId }
       }),
-    diff: (cwd: string, fromCommit: string) => Effect.map(text(['diff', '--from', fromCommit, '--to', '@', '--summary'], cwd), parseSummary),
-    patch: (cwd: string, fromCommit: string) =>
-      runner.text(['diff', '--git', '--from', fromCommit, '--to', '@'], { cwd, whenCut: 'tail' }).pipe(Effect.mapError(failureOf)),
+    diff: (cwd: string, fromCommit: string, to = '@') => Effect.map(text(['diff', '--from', fromCommit, '--to', to, '--summary'], cwd), parseSummary),
+    patch: (cwd: string, fromCommit: string, to = '@', context?: number) =>
+      runner
+        .text(['diff', '--git', ...(context === undefined ? [] : ['--context', String(context)]), '--from', fromCommit, '--to', to], { cwd, whenCut: 'tail' })
+        .pipe(Effect.mapError(failureOf)),
     restore: (cwd: string, commit: string) => Effect.asVoid(text(['restore', '--from', commit], cwd)),
     conflicted: (cwd: string) => Effect.map(revset('if(conflict, "conflict", "clear")', cwd, '@'), value => value === 'conflict'),
   } satisfies Jj

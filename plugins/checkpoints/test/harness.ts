@@ -80,7 +80,7 @@ const gitEnvironment = {
 }
 
 /** Runs `git` in a directory for test setup only (the plugin has its own adapter). */
-const git = (args: ReadonlyArray<string>, cwd: string) =>
+export const git = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* Effect.scoped(

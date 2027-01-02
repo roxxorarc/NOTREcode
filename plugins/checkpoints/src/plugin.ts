@@ -24,7 +24,7 @@ export interface CheckpointsOptions {
   readonly eachTurn?: boolean
   /** Operation id a conversation rewind calls to fork the thread. Default `threads.fork`. */
   readonly forkOperationId?: string
-  /** Bounds of the fallback snapshot (a project without a JJ workspace). */
+  /** Bounds of the fallback snapshot (a project without a JJ workspace), and of the changed files a git checkpoint records. */
   readonly blobs?: {
     readonly maxFiles?: number
     readonly maxFileBytes?: number
@@ -44,6 +44,8 @@ export interface CheckpointsOptions {
     readonly command?: string
     readonly environment?: Readonly<Record<string, string | undefined>>
     readonly timeoutMs?: number
+    /** How long a turn may wait for one repository's uncommitted files to be recorded; default 5 s. */
+    readonly treeTimeoutMs?: number
   }
 }
 
@@ -71,14 +73,16 @@ const buildServices = Effect.fn('services build')(function* (options: Checkpoint
     environment: options.jj?.environment ?? {},
     timeoutMs: options.jj?.timeoutMs ?? 60_000,
   })
+  const limits = limitsOf(options.blobs)
   const git = yield* makeGit({
     command: options.git?.command ?? 'git',
     environment: options.git?.environment ?? {},
     timeoutMs: options.git?.timeoutMs ?? 60_000,
+    tree: { ...limits, timeoutMs: options.git?.treeTimeoutMs ?? 5_000 },
   })
 
   const store = makeStore(sql, { maxPerThread: options.retention?.maxPerThread ?? defaultMaxPerThread })
-  const blobs = { fs, path, digest, limits: limitsOf(options.blobs) }
+  const blobs = { fs, path, digest, limits }
   return {
     store,
     recorder: makeRecorder({ store, jj, git, blobs }),

@@ -74,7 +74,7 @@ describe('Review is the reviews plugin’s panel', () => {
       s.resolve(LoadThreadDiff, ReviewMessage.Failed({ message: 'boom' }))
       s.expect(waiting).toBeAbsent()
       s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the changes\. The thread’s files are untouched\.\s*Boom\./u)
-      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadThreadDiff.make())
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadThreadDiff.make({ turn: '' }))
       s.expect(HtmlLocator.role('alert')).toBeAbsent()
       s.expect(waiting).toExist()
       s.resolve(LoadThreadDiff, ReviewMessage.Failed({ message: 'boom' }))
@@ -164,6 +164,7 @@ describe('the Review panel draws each file with the shared code renderer', () =>
       ],
     }
     assert.deepStrictEqual(fromHunks(gap), { base: '\n\nold', head: '\n\nnew' })
+    assert.deepStrictEqual(fromHunks(gap, 'unheld'), { base: 'unheld\nunheld\nold', head: 'unheld\nunheld\nnew' })
     assert.deepStrictEqual(fromHunks({ ...gap, status: 'added' }).base, null)
     assert.deepStrictEqual(fromHunks({ ...gap, status: 'deleted' }).head, null)
   })
@@ -998,6 +999,175 @@ describe('the Review panel reads like GitHub’s Files changed', () => {
         .expectMount(codeOf('b.ts'))
         .expect(Locator.attr('data-file'))
         .toHaveCount(2)
+    }),
+  )
+})
+
+const turnRows = [
+  { seq: 1, number: 1, label: 'Add a parser', state: 'kept' },
+  { seq: 2, number: 2, label: 'Name the errors', state: 'no-checkpoint' },
+  { seq: 3, number: 3, label: 'Write the guide', state: 'kept' },
+] as const
+
+const older = { seq: 1, number: 1, label: 'Add a parser', current: false }
+const newest = { seq: 3, number: 3, label: 'Write the guide', current: true }
+const ofTurn = (turn: typeof older): ThreadDiff => ({ ...oneFile(), base: '', source: 'checkpoint', turn })
+
+const noFiles = { files: [], stats: { files: 0, additions: 0, deletions: 0, binary: 0 } } as const
+const noWholeFiles = (over: Partial<ThreadDiff>): ThreadDiff => ({ ...oneFile(), ...noFiles, ...over })
+const noTurnFiles = (over: Partial<ThreadDiff>): ThreadDiff => ({ ...ofTurn(older), ...noFiles, ...over })
+
+const opened = (turn: string, loaded: Parameters<typeof ReviewMessage.Loaded>[0]) =>
+  Effect.map(HtmlScene.make(ReviewNoDeps, {}), scene =>
+    scene.resolve(reviewUrl.reading, { q: '', turn }).expectExact(LoadThreadDiff.make({ turn })).resolve(LoadThreadDiff, ReviewMessage.Loaded(loaded)),
+  )
+
+const picker = Locator.attr('data-review-turn-picker')
+const note = Locator.attr('data-review-turn-note')
+
+describe('the Review panel shows one turn’s changes', () => {
+  it.effect('the picker offers All changes, Last answer and each turn; a choice reads its changes and goes in the address', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('', { comments: [], diff: noWholeFiles({}), turns: turnRows })
+      s.expectMount(RevealFile({ file: '', reveal: 0 }))
+        .expect(picker)
+        .toHaveText('All changes')
+        .click(picker)
+        .expect(Locator.attr('data-review-turn'))
+        .toHaveCount(5)
+        .expect(Locator.attr('data-review-turn', 'all'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-review-turn', '3'))
+        .toHaveText('3Write the guide')
+        .expect(Locator.attr('data-review-turn', '2'))
+        .toHaveText(/Name the errors.*No checkpoint/u)
+        .childEmit(Menu, 'turns-menu', MenuEvents.Picked({ value: '1' }))
+        .expectHas(reviewUrl.save({ turn: '1' }, 'push'))
+        .expectHas(LoadThreadDiff.make({ turn: '1' }))
+        .expect(Locator.attr('data-panel-loading'))
+        .toExist()
+        // The picker stays while the choice is read, and names it.
+        .expect(picker)
+        .toHaveText('1 · Add a parser')
+        .resolve(reviewUrl.writing, undefined)
+        .resolve(LoadThreadDiff, ReviewMessage.Failed({ message: 'boom' }))
+        .expect(picker)
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expectExact(LoadThreadDiff.make({ turn: '1' }))
+        .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: noTurnFiles({}), turns: turnRows }))
+        .expectMount(RevealFile({ file: '', reveal: 0 }))
+        .expect(Locator.attr('data-review-note', 'no-file'))
+        .toHaveText(/This turn changed no file\./u)
+    }),
+  )
+
+  it.effect('a turn too large to show whole never reads as one that changed nothing', () =>
+    Effect.gen(function* () {
+      const large = { ...fileOf('large.ts', 'f', false), additions: 0, hunks: [], cut: true }
+      const s = yield* opened('1', { comments: [], diff: { ...ofTurn(older), files: [large], truncated: true }, turns: turnRows })
+      s.expectMount(RevealFile({ file: 'large.ts', reveal: 0 }))
+        .expect(Locator.attr('data-review-truncated'))
+        .toHaveText('A large change: some files, or their lines, are left out.')
+        .expect(Locator.attr('data-review-no-hunks'))
+        .toHaveText('Its lines are left out: the change is too large to show whole.')
+
+      const none = yield* opened('1', { comments: [], diff: noTurnFiles({ truncated: true }), turns: turnRows })
+      none
+        .expectMount(RevealFile({ file: '', reveal: 0 }))
+        .expect(Locator.attr('data-review-note', 'no-file'))
+        .toHaveText(/^No file to show: what this turn changed is too large to compare\.$/u)
+    }),
+  )
+
+  it.effect('an older turn is drawn from its hunks, takes no comment and no Viewed mark, and says why', () =>
+    Effect.gen(function* () {
+      const kept = { id: 'c1', path: 'a.ts', startLine: 2, side: 'new' as const, comment: 'why?', lineHash: lineHash('more') }
+      const s = yield* opened('1', { comments: [kept], diff: ofTurn(older), pinned, turns: turnRows })
+      s.expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(codeOf('a.ts'))
+        .expect(note)
+        .toHaveText('Comments are off: the lines of an older turn may have moved since. Comment in All changes.')
+        .expect(Locator.attr('data-review-comment'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-comment'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-review-viewed'))
+        .toBeAbsent()
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 2 })
+        .expect(Locator.attr('data-review-editor'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('the newest turn takes comments on the lines it has now, and says a removed one takes none here', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('last', { comments: [], diff: ofTurn(newest), pinned, turns: turnRows })
+      s.expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(codeOf('a.ts'))
+        .expect(picker)
+        .toHaveText('Last answer')
+        .expect(note)
+        .toBeAbsent()
+        .mounted(CodeView, { _tag: 'Comment', side: 'base', line: 1 })
+        .expect(Locator.attr('data-review-editor'))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/A line this turn removed takes comments in All changes only\./u)
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 2 })
+        .type(Locator.attr('aria-label', 'Comment on line 2'), 'why more?')
+        .submit(Locator.attr('data-review-editor', 'new:2'))
+        .expectHas(Comment.make({ threadId: 't1', file: 'a.ts', line: 2, side: 'new', text: 'more', body: 'why more?', revision: '' }))
+        .resolve(Comment, ReviewMessage.Commented())
+        // The turn shown is read again, not the whole thread.
+        .expectExact(LoadThreadDiff.make({ turn: 'last' }))
+        .resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], diff: noTurnFiles({ turn: newest }), turns: turnRows }))
+        .expectMount(RevealFile({ file: '', reveal: 0 }))
+    }),
+  )
+
+  it.effect('a line the newest turn’s diff does not hold takes no comment, as there are no words of it to quote', () =>
+    Effect.gen(function* () {
+      const same = { kind: 'context' as const, text: 'same', oldLine: 2, newLine: 2 }
+      const added = { kind: 'add' as const, text: 'new', oldLine: null, newLine: 3 }
+      const hunk = { header: '@@ -2 +2,2 @@', oldStart: 2, oldLines: 1, newStart: 2, newLines: 2, lines: [same, added] }
+      const diff = { ...ofTurn(newest), files: [{ ...fileOf('a.ts', 'fa', false), hunks: [hunk] }] }
+      const s = yield* opened('last', { comments: [], diff, pinned, turns: turnRows })
+      s.expectMount(RevealFile({ file: 'a.ts', reveal: 0 }))
+        .expectMount(codeOf('a.ts', { base: '⋯ unchanged, not in this diff\nsame', head: '⋯ unchanged, not in this diff\nsame\nnew' }))
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 1 })
+        .expect(Locator.attr('data-review-editor'))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/This diff does not hold that line\. Comment on it in All changes\./u)
+        .mounted(CodeView, { _tag: 'Comment', side: 'head', line: 3 })
+        .expect(Locator.attr('data-review-editor', 'new:3'))
+        .toExist()
+    }),
+  )
+
+  it.effect('a turn with no checkpoint says so in the place of its files', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('2', { comments: [], diff: noWholeFiles({ source: 'none', note: 'No checkpoint was taken.' }), turns: turnRows })
+      s.expect(picker)
+        .toHaveText('2 · Name the errors')
+        .expect(Locator.attr('data-review-empty'))
+        .toHaveText(/No checkpoint was taken\./u)
+    }),
+  )
+
+  it.effect('two panels keep their own choice', () =>
+    Effect.gen(function* () {
+      const first = yield* opened('1', { comments: [], diff: noTurnFiles({}), turns: turnRows })
+      const second = yield* opened('', { comments: [], diff: noWholeFiles({}), turns: turnRows })
+      first
+        .expectMount(RevealFile({ file: '', reveal: 0 }))
+        .expect(picker)
+        .toHaveText('1 · Add a parser')
+      second
+        .expectMount(RevealFile({ file: '', reveal: 0 }))
+        .expect(picker)
+        .toHaveText('All changes')
     }),
   )
 })

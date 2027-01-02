@@ -2,6 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { reviewsGet, reviewsList } from '@notrecode/reviews/contracts'
 import { ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
+import { threadsTurns } from '@notrecode/threads/contracts'
 import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { vcsResolveSource } from '@notrecode/workspace/vcs-source-contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
@@ -45,6 +46,8 @@ describe('Review scenes', () => {
         'reviews-thread-diff-error error desktop',
         'reviews-thread-diff populated desktop',
         'reviews-thread-diff-phone phone phone',
+        'reviews-turn-changes populated desktop',
+        'reviews-turn-changes-phone phone phone',
         'reviews-changed-image populated desktop',
         'reviews-image-before-after populated desktop',
         'reviews-image-before-after-phone phone phone',
@@ -65,6 +68,8 @@ describe('Review scenes', () => {
       'reviews-thread-diff-error',
       'reviews-thread-diff-loading',
       'reviews-thread-diff-phone',
+      'reviews-turn-changes',
+      'reviews-turn-changes-phone',
     ])
   })
 
@@ -86,6 +91,16 @@ describe('Review scenes', () => {
     assert.deepStrictEqual(diff.stats, { files: 8, additions: 22, deletions: 8, binary: 1 })
     // The island reads the answer straight into its Loaded message: the same shape, by construction.
     assert.strictEqual(Schema.decodeUnknownSync(ThreadDiff)(diff).files.length, 8)
+  })
+
+  it('the turn scene answers the whole change set, and the third turn’s own files once it is picked', () => {
+    const { client } = kernelFor('reviews-turn-changes')
+    const { turns } = answerOf(client.invoke(threadsTurns, { thread: 'thread-review-scene' }))
+    assert.strictEqual(answerOf(client.invoke(reviewsThreadDiff, diffInput)).files.length, 8)
+    const picked = answerOf(client.invoke(reviewsThreadDiff, { ...diffInput, turn: String(turns.at(-1)?.seq) }))
+    assert.deepStrictEqual([picked.turn?.number, picked.files.length], [3, 3])
+    const sum = (of: 'additions' | 'deletions') => picked.files.reduce((total, file) => total + file[of], 0)
+    assert.deepStrictEqual(picked.stats, { files: 3, additions: sum('additions'), deletions: sum('deletions'), binary: 0 })
   })
 
   it('the image scene opens on the added image and answers fs.readImage with a PNG the panel draws', () => {

@@ -68,6 +68,16 @@
       "proof": [
         {
           "kind": "unit",
+          "file": "plugins/checkpoints/test/blob-diff.test.ts",
+          "test": "a file the limits leave out of one side is not called removed while it is there, and the diff says it is partial"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/checkpoints/test/checkpoints.system.test.ts",
+          "test": "a turn whose files are too large for a tree of git, or whose tree git has removed, is refused with what to do about it"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/checkpoints/test/checkpoints.system.test.ts",
           "test": "diff since a turn or a message: the checkpoint taken at or before it bounds the file list, counts and patch; a message with none refuses with a hint"
         },

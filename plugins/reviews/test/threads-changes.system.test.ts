@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Path, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
 import { scratch, withScript } from '@notrecode/cli-testing/scratch'
@@ -67,6 +67,44 @@ describe("notre threads changes: a thread's whole change set from the operation"
           directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
           name: 'threads-changes',
           command: 'threads changes <thread>',
+          text: text.stdout.replaceAll(uuid, '<id>'),
+          replace: [[thread, '<thread>']],
+        })
+      }),
+    60_000,
+  )
+
+  live(
+    '--turn last prints what the last answer changed, from the checkpoint its turn took',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The standard profile ships checkpoints off, and asks before a write.
+        const config = path.join(dirs.home, 'config.json')
+        yield* fs.writeFileString(config, JSON.stringify({ approvals: { mode: 'full-access' }, plugins: { builtin: { checkpoints: { enabled: true } } } }))
+        const recording = (globalThis.process?.env['NOTRECODE_SCREENSHOTS'] ?? '') === '1' ? { NOTRECODE_SCREENSHOTS: '1' } : {}
+        const script = [
+          { toolCalls: [{ name: 'fs_write', params: { path: 'guide.md', content: '# Guide\n\nRun the tests first.\n' } }] },
+          { text: ['Wrote the guide.'] },
+        ]
+        const env = { ...recording, ...(yield* withScript(dirs, script)) }
+        const notre = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+
+        const created = yield* notre(['chat', 'new', 'Write the guide'])
+        assert.isTrue(created.success, created.output)
+        const thread = (yield* Schema.decodeUnknownEffect(Threads)((yield* notre(['threads', 'list', '--json'])).stdout)).threads[0]?.id ?? ''
+
+        const text = yield* notre(['threads', 'changes', thread, '--turn', 'last'])
+        assert.isTrue(text.success, text.output)
+        assert.include(text.stdout, 'guide.md')
+        assert.include(text.stdout, '+3 -0')
+
+        yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          name: 'threads-changes-turn',
+          command: 'threads changes <thread> --turn last',
           text: text.stdout.replaceAll(uuid, '<id>'),
           replace: [[thread, '<thread>']],
         })

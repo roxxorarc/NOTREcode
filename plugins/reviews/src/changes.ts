@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { type Message, messagesList } from '@notrecode/threads/contracts'
+import { type Message, messagesList, threadsTurns } from '@notrecode/threads/contracts'
 import { workspacesDiff } from '@notrecode/workspace/contracts'
 import { Effect, Hash, Option, Schema } from 'effect'
 import type { ChangeSet, CommandRun, DiffFile } from './contracts.ts'
@@ -7,6 +7,7 @@ import type { ThreadDiff } from './thread-diff.ts'
 import { ReviewsFailure } from './contracts.ts'
 import { parseGitPatch } from './diff.ts'
 import { EnvelopeScopes } from './scope.ts'
+import { TurnCheckpoint, TurnRanges } from './turn-range.ts'
 
 const StepMeta = Schema.Struct({ runId: Schema.String })
 const decodeStep = Schema.decodeUnknownOption(StepMeta)
@@ -64,11 +65,23 @@ const touchedFiles = (messages: ReadonlyArray<Message>): ReadonlyArray<DiffFile>
   return [...paths].map(path => ({ path, oldPath: null, status: 'modified', additions: 0, deletions: 0, binary: false, hunks: [] }))
 }
 
+/** One repository's files of a workspace that spans several, each under the repository's name. */
+const repoFiles = (repo: { readonly name: string; readonly patch: string }): ReadonlyArray<DiffFile> =>
+  parseGitPatch(repo.patch).map(file => ({
+    ...file,
+    path: `${repo.name}/${file.path}`,
+    oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
+  }))
+
 const checkpointDiffId = 'checkpoints.diff'
 const checkpointListId = 'checkpoints.list'
 const CheckpointEntry = Schema.Struct({ id: Schema.String, runId: Schema.NullOr(Schema.String) })
 const decodeCheckpointEntries = Schema.decodeUnknownOption(Schema.Array(CheckpointEntry))
-const CheckpointDiff = Schema.Struct({ files: Schema.Array(Schema.Unknown), patch: Schema.String, patchTruncated: Schema.Boolean })
+const CheckpointDiff = Schema.Struct({
+  files: Schema.Array(Schema.Struct({ path: Schema.String, change: Schema.Literals(['added', 'modified', 'removed']) })),
+  patch: Schema.String,
+  patchTruncated: Schema.Boolean,
+})
 const decodeCheckpointDiff = Schema.decodeUnknownOption(CheckpointDiff)
 
 /**
@@ -111,16 +124,7 @@ const defaultChanges = Effect.fn('default changes')(function* (input: { readonly
       // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which
       // is also their path under the thread workspace root, so line comments and quote checks still resolve.
       const value = diff.value
-      const files =
-        value.repos.length > 0
-          ? value.repos.flatMap(repo =>
-              parseGitPatch(repo.patch).map(file => ({
-                ...file,
-                path: `${repo.name}/${file.path}`,
-                oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
-              })),
-            )
-          : parseGitPatch(value.patch)
+      const files = value.repos.length > 0 ? value.repos.flatMap(repoFiles) : parseGitPatch(value.patch)
       return { source: 'jj', files, truncated: value.truncated } satisfies ChangeSet
     }
   }
@@ -131,8 +135,10 @@ const defaultChanges = Effect.fn('default changes')(function* (input: { readonly
   return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet
 })
 
+type ChangedFile = DiffFile & { readonly cut?: boolean }
+
 /** What a workspace says about a thread's change set, before the comments and Viewed marks are added to it. */
-type ThreadChanges = Omit<ThreadDiff, 'threadId' | 'comments' | 'files'> & { readonly files: ReadonlyArray<DiffFile> }
+type ThreadChanges = Omit<ThreadDiff, 'threadId' | 'comments' | 'files'> & { readonly files: ReadonlyArray<ChangedFile> }
 
 const noFiles: ThreadDiff['stats'] = { files: 0, additions: 0, deletions: 0, binary: 0 }
 
@@ -186,16 +192,7 @@ const threadChanges = Effect.fn('thread changes')(function* (input: {
   const value = outcome.success
   // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which is
   // also their path under the thread workspace root, so line comments and quote checks still resolve.
-  const files =
-    value.repos.length > 0
-      ? value.repos.flatMap(repo =>
-          parseGitPatch(repo.patch).map(file => ({
-            ...file,
-            path: `${repo.name}/${file.path}`,
-            oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
-          })),
-        )
-      : parseGitPatch(value.patch)
+  const files = value.repos.length > 0 ? value.repos.flatMap(repoFiles) : parseGitPatch(value.patch)
   const repos: ThreadDiff['repos'] = value.repos.map(repo => ({ name: repo.name, base: repo.base }))
   return {
     base: value.base,
@@ -206,6 +203,99 @@ const threadChanges = Effect.fn('thread changes')(function* (input: {
     truncated: value.truncated,
     ...(value.revision === undefined ? {} : { revision: value.revision }),
     note: null,
+  } satisfies ThreadChanges
+})
+
+const decodeTurnCheckpoints = Schema.decodeUnknownEffect(Schema.Array(TurnCheckpoint))
+/** What `checkpoints.diff` refuses for good: the checkpoints hold no answer, so a retry changes nothing. */
+const RefusedDiff = Schema.Struct({ _tag: Schema.Literals(['CheckpointDiffInvalid', 'CheckpointWorkspaceUnavailable']), hint: Schema.String })
+const decodeRefusedDiff = Schema.decodeUnknownOption(RefusedDiff)
+
+/** The files of a checkpoint's patch: one of several repositories opens each repository's part with `# <name>`. */
+const checkpointFiles = (patch: string): ReadonlyArray<DiffFile> =>
+  patch.startsWith('# ')
+    ? patch.split(/^# /mu).flatMap(part => {
+        const end = part.indexOf('\n')
+        return end === -1 ? [] : repoFiles({ name: part.slice(0, end), patch: part.slice(end + 1) })
+      })
+    : parseGitPatch(patch)
+
+/** The changed files a patch has no section for, named without their lines: a file too large to show did change. */
+const unshownFiles = (diff: typeof CheckpointDiff.Type, shown: ReadonlyArray<DiffFile>): ReadonlyArray<ChangedFile> => {
+  const paths = new Set(shown.map(file => file.path))
+  return diff.files
+    .filter(file => !paths.has(file.path))
+    .map(file => ({
+      path: file.path,
+      oldPath: null,
+      status: file.change === 'removed' ? 'deleted' : file.change,
+      additions: 0,
+      deletions: 0,
+      binary: false,
+      hunks: [],
+      ...(diff.patchTruncated ? { cut: true } : {}),
+    }))
+}
+
+const alsoHolds = (numbers: ReadonlyArray<number>) =>
+  numbers.length === 0
+    ? null
+    : numbers.length === 1
+      ? `Turn ${String(numbers[0])} took no checkpoint, so its changes are in here too.`
+      : `Turns ${numbers.join(', ')} took no checkpoint, so their changes are in here too.`
+
+/** What one turn of the thread changed: the diff between the checkpoint its run took first and the next turn's, or the files now. */
+const turnChanges = Effect.fn('turn changes')(function* (input: { readonly threadId: string; readonly maxBytes: number; readonly turn: string }) {
+  const kernel = yield* Kernel
+  const without = (note: string, turn?: ThreadDiff['turn']) =>
+    ({
+      base: '',
+      source: 'none',
+      files: [],
+      stats: noFiles,
+      repos: [],
+      truncated: false,
+      ...(turn === undefined ? {} : { turn }),
+      note,
+    }) satisfies ThreadChanges
+  const failed = (what: string) => (error: { readonly _tag: string }) =>
+    new ReviewsFailure({ message: `reading ${what} failed: ${error._tag}`, hint: 'Retry; `notre checkpoints list` shows what the thread recorded.' })
+
+  if (Option.isNone(yield* Effect.option(kernel.operation(checkpointDiffId))))
+    return without('Checkpoints are off, and a turn’s changes are read from them. Turn the checkpoints plugin on: the turns after that show here.')
+  const { turns } = yield* kernel.invoke(threadsTurns, { thread: input.threadId }).pipe(Effect.mapError(failed('the thread’s turns')))
+  const checkpoints = yield* kernel
+    .invokeEncoded(checkpointListId, { threadId: input.threadId, limit: 500 })
+    .pipe(Effect.flatMap(decodeTurnCheckpoints), Effect.mapError(failed('the thread’s checkpoints')))
+  const range = TurnRanges.of({ turns, checkpoints, turn: input.turn })
+  if (range._tag === 'Unknown')
+    return without(
+      turns.length === 0 ? 'This thread has no turn yet.' : 'This thread has no such turn: it may have been removed, or the link is of another thread.',
+    )
+  const turn = { seq: range.turn.seq, number: range.number, label: range.turn.label, current: range._tag === 'Range' && range.until === 'now' }
+  if (range._tag === 'Unanswered') return without('This turn has no answer yet, so it changed nothing.', turn)
+  if (range._tag === 'NoCheckpoint')
+    return without('No checkpoint was taken when this turn started, so what it changed cannot be told apart. All changes still holds it.', turn)
+
+  const diff = yield* Effect.result(kernel.invokeEncoded(checkpointDiffId, { checkpointId: range.from, until: range.until, maxBytes: input.maxBytes }))
+  if (diff._tag === 'Failure') {
+    const refused = diff.failure._tag === 'OperationFailed' ? decodeRefusedDiff(diff.failure.error) : Option.none()
+    if (Option.isSome(refused)) return without(`This turn’s changes cannot be read from its checkpoint. ${refused.value.hint}`, turn)
+    return yield* failed('the turn’s changes')(diff.failure)
+  }
+  const changed = yield* Schema.decodeUnknownEffect(CheckpointDiff)(diff.success).pipe(Effect.mapError(failed('the turn’s changes')))
+  const shown = checkpointFiles(changed.patch)
+  const files = [...shown, ...unshownFiles(changed, shown)].sort((left, right) => left.path.localeCompare(right.path))
+
+  return {
+    base: '',
+    source: 'checkpoint',
+    files,
+    stats: statsOf(files),
+    repos: [],
+    truncated: changed.patchTruncated,
+    turn,
+    note: alsoHolds(range.also),
   } satisfies ThreadChanges
 })
 
@@ -248,6 +338,7 @@ export class RunChanges {
   static readonly summary = summaryOf
   static readonly diff = defaultChanges
   static readonly thread = threadChanges
+  static readonly turn = turnChanges
   static readonly stats = statsOf
   static readonly render = renderChanges
   static readonly hunkHash = hunkHashOf

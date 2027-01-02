@@ -28,16 +28,30 @@ const ThreadDiffFile = Schema.Struct({
   ...DiffFile.fields,
   hunkHash: Schema.String,
   viewed: Schema.Boolean,
+  /** The change is too large to give whole, and this file's lines are left out: it has no hunk and no count. */
+  cut: Schema.optionalKey(Schema.Boolean),
 })
 type ThreadDiffFile = typeof ThreadDiffFile.Type
+
+/** The one turn a change set shows, when `turn` asked for one. */
+const ThreadDiffTurn = Schema.Struct({
+  /** The seq of the message that opened it, as `threads.turns` names it. */
+  seq: Schema.Int,
+  /** Its place among the thread's turns, from 1. */
+  number: Schema.Int,
+  /** The first words of that message. */
+  label: Schema.String,
+  /** It ends at the files as they are now, so a line of its new side is that line of the file. */
+  current: Schema.Boolean,
+})
 
 /** A thread's whole change set against the base its workspace branched from, grouped by file. */
 export const ThreadDiff = Schema.Struct({
   threadId: Schema.String,
   /** The revision the workspace branched from; empty when the thread has none yet. */
   base: Schema.String,
-  /** `jj`: the workspace against its base; `none`: no workspace yet (see `note`). */
-  source: Schema.Literals(['jj', 'none']),
+  /** `jj`: the workspace against its base; `checkpoint`: one turn, between two checkpoints; `none`: nothing to read (see `note`). */
+  source: Schema.Literals(['jj', 'checkpoint', 'none']),
   files: Schema.Array(ThreadDiffFile),
   stats: ThreadDiffStats,
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
@@ -45,7 +59,8 @@ export const ThreadDiff = Schema.Struct({
   truncated: Schema.Boolean,
   /** The revision this change set compares against its parent, when `revision` named one instead of the base. */
   revision: Schema.optionalKey(Schema.String),
-  /** Why `source` is `none`: what to run to get a workspace, or that workspace is not loaded. */
+  turn: Schema.optionalKey(ThreadDiffTurn),
+  /** Why `source` is `none` (no workspace, no checkpoint of the turn), or what else a turn's changes hold. */
   note: Schema.NullOr(Schema.String),
 })
 export type ThreadDiff = typeof ThreadDiff.Type
@@ -53,14 +68,17 @@ export type ThreadDiff = typeof ThreadDiff.Type
 export const reviewsThreadDiff = defineOperation({
   id: 'reviews.threadDiff',
   kind: 'query',
-  callsOthersById: ['workspaces.diff'],
+  callsOthersById: ['workspaces.diff', 'checkpoints.list', 'checkpoints.diff'],
   exposure: ['ui'],
   description:
-    "A thread's whole changes against the base its workspace branched from, or one revision against its parent with `revision`: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
+    "A thread's whole changes against the base its workspace branched from, or one revision against its parent with `revision`, or what one turn changed with `turn` (read from the checkpoints around it; `note` says when it has none): every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose workspace is reviewed.' }),
     revision: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'One revision (change id or commit id) to compare against its parent, instead of the thread’s whole changes against the base.',
+    }),
+    turn: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'One turn instead of the thread’s whole changes: the seq of the message that opened it (`threads.turns`), or `last` for the last answer.',
     }),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
   }),

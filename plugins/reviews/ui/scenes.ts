@@ -349,6 +349,35 @@ const pendingComment = {
   },
 }
 
+const turns = ['Add a parser', 'Name the errors', 'Retry a failed model call'].map((label, index) => ({
+  seq: index * 4 + 1,
+  at: at + index * 600_000,
+  label,
+  preview: 'Done.',
+  state: 'edited' as const,
+  failed: false,
+  question: false,
+}))
+const thirdTurn = {
+  ...changeSet,
+  base: '',
+  source: 'checkpoint' as const,
+  files: moreFiles.slice(0, 3),
+  stats: { files: 3, additions: 18, deletions: 3, binary: 0 },
+  turn: { seq: 9, number: 3, label: 'Retry a failed model call', current: true },
+}
+/** A thread of three turns, each with the checkpoint its start took: the whole change set, then the third turn's own files. */
+const byTurn = [
+  { operation: 'reviews.threadDiff', input: { threadId: changeSet.threadId, turn: '9' }, reply: { ok: true as const, output: thirdTurn } },
+  { operation: 'reviews.threadDiff', reply: answer },
+  { operation: 'fs.readImage', reply: { ok: true as const, output: logo } },
+  { operation: 'threads.turns', reply: { ok: true as const, output: { thread: changeSet.threadId, turns } } },
+  {
+    operation: 'checkpoints.list',
+    reply: { ok: true as const, output: turns.map(({ seq }) => ({ id: `checkpoint-${seq}`, messageSeq: seq, runId: `run-${seq}` })) },
+  },
+]
+
 /** The review card's review (`reviews.get`): one held run's diff, the test it ran and a line comment not yet sent. */
 const cardReview = {
   id: 'review-scene',
@@ -453,6 +482,20 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, { operation: 'fs.readImage', reply: { ok: true, output: logo } }, pendingComment],
+    },
+    {
+      id: 'reviews-turn-changes',
+      label: 'What the third turn changed, picked in the bar over the files',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: byTurn,
+    },
+    {
+      id: 'reviews-turn-changes-phone',
+      label: 'The same turn at 390 px',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: byTurn,
     },
     {
       id: 'reviews-changed-image',

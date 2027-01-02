@@ -8,6 +8,7 @@ import { Effect, Option, Schema } from 'effect'
 import { type BlobDeps, captureTree, restoreTree } from './blobs.ts'
 import {
   type Checkpoint,
+  type CheckpointRepo,
   type CheckpointDiffResult,
   CheckpointDiffInvalid,
   CheckpointForkFailed,
@@ -70,14 +71,25 @@ export interface RewindInput {
   readonly conversation: boolean
 }
 
-/** What a `checkpoints.diff` call reads: one baseline (a checkpoint id, or a `since` reference) and a patch bound. */
+/** What a `checkpoints.diff` call reads: one baseline (a checkpoint id, or a `since` reference), its end and a patch bound. */
 interface DiffInput {
   readonly checkpointId?: string | undefined
   /** The thread a `since.message` belongs to. */
   readonly threadId?: string | undefined
   readonly since?: { readonly message?: string | undefined; readonly turn?: string | undefined } | undefined
+  /** A checkpoint id of the same thread, or `now`. */
+  readonly until?: string | undefined
   readonly maxBytes?: number | undefined
 }
+
+/** Where a diff ends: `rewind` the files a rewind would undo, `now` every file as it is, or a later checkpoint. */
+type DiffEnd = 'rewind' | 'now' | Checkpoint
+
+/**
+ * Unchanged lines a patch keeps around each change. A diff that ends somewhere (`until`) is drawn from its patch alone,
+ * as no revision holds its two sides: with six, the lines it lacks always sit in a run the code renderer folds.
+ */
+const contextOf = (end: DiffEnd): number | undefined => (end === 'rewind' ? undefined : 6)
 
 /** One page of messages, for `messagesAfter` and the bounded message-id lookup. */
 const messagePages = 20
@@ -150,6 +162,18 @@ const noBaseline = () =>
     hint: 'Pass `checkpointId`, `since: { message }` (with `threadId`), or `since: { turn }`; `checkpoints.list` has the ids.',
   })
 
+const elsewhere = () =>
+  new CheckpointDiffInvalid({
+    message: 'the two checkpoints cover different folders',
+    hint: 'The thread moved to another folder or repository between them: diff each checkpoint alone, without `until`.',
+  })
+
+const removedTree = (repo: string) =>
+  new CheckpointDiffInvalid({
+    message: `the files recorded of ${repo} are no longer in its git repository`,
+    hint: "Git removed this snapshot, as its cleanup does after about two weeks. The thread's whole changes still hold the work.",
+  })
+
 const forkOutput = Schema.Struct({ id: Schema.String })
 const decodeForkOutput = Schema.decodeUnknownEffect(forkOutput)
 
@@ -213,8 +237,41 @@ export const makeRewinder = (deps: RewinderDeps) => {
       return yield* turnCheckpoint(turnId)
     })
 
-  /** The file list with line counts and the unified patch: JJ meta or a git member use their own patch; a blob checkpoint diffs its recorded blobs against the files now. */
-  const fileDiff = (checkpoint: Checkpoint, maxBytes: number): Effect.Effect<ContentDiff, CheckpointDiffError> =>
+  /** The checkpoint `until` names: one of the baseline's own thread, or it is not found, whoever's it is. */
+  const resolveEnd = (checkpoint: Checkpoint, until: string | undefined): Effect.Effect<DiffEnd, CheckpointDiffError> =>
+    Effect.gen(function* () {
+      if (until === undefined) return 'rewind'
+      if (until === 'now') return 'now'
+      const end = yield* deps.store.get(until)
+      if (end.threadId !== checkpoint.threadId)
+        return yield* new CheckpointNotFound({ checkpointId: until, hint: 'Pass a checkpoint of the same thread (`checkpoints.list { threadId }`).' })
+      if (end.kind !== checkpoint.kind || end.workspacePath !== checkpoint.workspacePath) return yield* elsewhere()
+
+      return end
+    })
+
+  /** The two revisions one repository is compared between; no `to` is the working copy as a rewind would undo it. */
+  const repoEnds = (repo: CheckpointRepo, commit: string, end: DiffEnd): Effect.Effect<{ readonly from: string; readonly to?: string }, CheckpointDiffError> =>
+    Effect.gen(function* () {
+      if (end === 'rewind' || (end === 'now' && repo.vcs === 'jj')) return { from: commit }
+      const later = end === 'now' ? undefined : end.repos.find(each => each.name === repo.name && each.workspacePath === repo.workspacePath)
+      if (end !== 'now' && later === undefined) return yield* elsewhere()
+      const from = repo.vcs === 'jj' ? commit : repo.treeId
+      if (repo.vcs === 'git')
+        for (const tree of [from, later?.treeId])
+          if (tree !== undefined && !(yield* deps.git.holds(repo.workspacePath, tree))) return yield* removedTree(repo.name)
+      const to = repo.vcs === 'jj' ? later?.commitId : end === 'now' ? yield* deps.git.tree(repo.workspacePath) : later?.treeId
+      if (from === undefined || to === undefined || to === null)
+        return yield* new CheckpointDiffInvalid({
+          message: `the checkpoint holds only the commit of ${repo.name}, not its uncommitted files`,
+          hint: "It was taken before checkpoints recorded them, or the changed files were too large to record. The thread's whole changes still hold them.",
+        })
+
+      return { from, to }
+    })
+
+  /** The file list with line counts and the unified patch: JJ meta or a git member use their own patch; a blob checkpoint diffs its recorded blobs against the files now, or those of the checkpoint it ends at. */
+  const fileDiff = (checkpoint: Checkpoint, maxBytes: number, end: DiffEnd): Effect.Effect<ContentDiff, CheckpointDiffError> =>
     Effect.gen(function* () {
       if (checkpoint.kind === 'repos') {
         const path = checkpoint.workspacePath
@@ -232,8 +289,10 @@ export const makeRewinder = (deps: RewinderDeps) => {
                   message: `checkpoint ${checkpoint.id} records repository ${repo.name} without a commit id`,
                   hint: 'Take a new checkpoint; this row was written by an older or broken version.',
                 })
-              const changes = repo.vcs === 'git' ? yield* deps.git.diff(repo.workspacePath, commit) : yield* deps.jj.diff(repo.workspacePath, commit)
-              const raw = repo.vcs === 'git' ? yield* deps.git.patch(repo.workspacePath, commit) : yield* deps.jj.patch(repo.workspacePath, commit)
+              const { from, to } = yield* repoEnds(repo, commit, end)
+              const vcs = repo.vcs === 'git' ? deps.git : deps.jj
+              const changes = yield* vcs.diff(repo.workspacePath, from, to)
+              const raw = yield* vcs.patch(repo.workspacePath, from, to, contextOf(end))
 
               const clipped = clipPatch(raw, maxBytes)
               return { name: repo.name, files: diffFiles(changes, clipped.patch), patch: clipped.patch, truncated: clipped.truncated }
@@ -253,37 +312,48 @@ export const makeRewinder = (deps: RewinderDeps) => {
         if (root === null) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
         const exists = yield* fileExists(deps.blobs, root)
         if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-        const tree = yield* captureTree(deps.blobs, root)
         const recorded = yield* deps.store.files(checkpoint.id)
-        const changes = changedFiles(
-          recorded,
-          tree.files.map(file => ({ path: file.path, hash: file.hash })),
-        )
-        const recordedByPath = new Map(recorded.map(file => [file.path, file.hash]))
-        const currentByPath = new Map(tree.files.map(file => [file.path, file.bytes]))
+        const tree = typeof end === 'string' ? yield* captureTree(deps.blobs, root) : { files: yield* deps.store.files(end.id), truncated: end.truncated }
+        const current = tree.files
+        const compared = changedFiles(recorded, current)
+        // The limits left files out of this side: one that is still in the folder was skipped, not removed.
+        const changes = tree.truncated
+          ? yield* Effect.filter(compared, change =>
+              change.change === 'removed'
+                ? Effect.map(fileExists(deps.blobs, deps.blobs.path.join(root, change.path)), exists => !exists)
+                : Effect.succeed(true),
+            )
+          : compared
+        const recordedByPath = new Map(recorded.map(file => [file.path, file]))
+        const currentByPath = new Map(current.map(file => [file.path, file]))
+        /** One side's bytes: read with the files now, or kept under their hash. */
+        const bytesOf = (file: { readonly path: string; readonly hash: string; readonly bytes?: Uint8Array } | undefined) =>
+          Effect.gen(function* () {
+            if (file === undefined) return null
+            if (file.bytes !== undefined) return file.bytes
+            const blob = yield* deps.store.blob(file.hash)
+            if (Option.isNone(blob))
+              return yield* new CheckpointIoFailure({
+                path: file.path,
+                message: `the checkpoint blob ${file.hash} is missing from storage`,
+                hint: 'Take a new checkpoint; the stored snapshot for this checkpoint is incomplete.',
+              })
+
+            return blob.value
+          })
         const diffed = yield* Effect.forEach(
           changes,
           change =>
             Effect.gen(function* () {
-              const recordedHash = recordedByPath.get(change.path)
-              let before: Uint8Array | null = null
-              if (recordedHash !== undefined) {
-                const blob = yield* deps.store.blob(recordedHash)
-                if (Option.isNone(blob))
-                  return yield* new CheckpointIoFailure({
-                    path: change.path,
-                    message: `the checkpoint blob ${recordedHash} is missing from storage`,
-                    hint: 'Take a new checkpoint; the stored snapshot for this checkpoint is incomplete.',
-                  })
-                before = blob.value
-              }
+              const before = yield* bytesOf(recordedByPath.get(change.path))
+              const after = yield* bytesOf(currentByPath.get(change.path))
 
-              return blobLineDiff({ path: change.path, change: change.change, before, after: currentByPath.get(change.path) ?? null })
+              return blobLineDiff({ path: change.path, change: change.change, before, after, context: contextOf(end) })
             }),
           { concurrency: 1 },
         )
         const sections: Array<string> = []
-        let diffTruncated = false
+        let diffTruncated = checkpoint.truncated || tree.truncated
         for (const entry of diffed) {
           if (entry.truncated) diffTruncated = true
           if (entry.section !== '') sections.push(entry.section)
@@ -305,8 +375,9 @@ export const makeRewinder = (deps: RewinderDeps) => {
         })
       const exists = yield* fileExists(deps.blobs, path)
       if (!exists) return yield* missingWorkspace(checkpoint.threadId, checkpoint)
-      const changes = yield* deps.jj.diff(path, commit)
-      const clipped = clipPatch(yield* deps.jj.patch(path, commit), maxBytes)
+      const to = typeof end === 'string' ? undefined : (end.jjCommitId ?? undefined)
+      const changes = yield* deps.jj.diff(path, commit, to)
+      const clipped = clipPatch(yield* deps.jj.patch(path, commit, to, contextOf(end)), maxBytes)
 
       return { files: diffFiles(changes, clipped.patch), patch: clipped.patch, patchTruncated: clipped.truncated }
     })
@@ -376,7 +447,8 @@ export const makeRewinder = (deps: RewinderDeps) => {
   const diff = (input: DiffInput): Effect.Effect<CheckpointDiffResult, CheckpointDiffError, Kernel> =>
     Effect.gen(function* () {
       const checkpoint = yield* resolveBaseline(input)
-      const content = yield* fileDiff(checkpoint, input.maxBytes ?? defaultMaxPatchBytes)
+      const end = yield* resolveEnd(checkpoint, input.until)
+      const content = yield* fileDiff(checkpoint, input.maxBytes ?? defaultMaxPatchBytes, end)
       const page = yield* messagesAfter(checkpoint.threadId, checkpoint.messageSeq)
 
       return {

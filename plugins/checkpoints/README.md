@@ -22,12 +22,12 @@ Load it with:
 - `@notrecode/tools-core` — the fallback `workspace.root` when a thread has no JJ workspace;
 - `@notrecode/workspace` (optional but recommended) — makes the file half cheap and exact.
 
-| Operation            | Kind     | Notes                                                                                                                                                                                                                           |
-| -------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkpoints.create` | mutation | Manual save point: the newest message seq plus JJ metadata (one commit id per repository when the workspace spans several), or a content-addressed file snapshot. Reads the tree, so it says "runs only when the person asked". |
-| `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                                                                                               |
-| `checkpoints.diff`   | query    | What changed since a checkpoint, a message or a turn: added/modified/removed files with `+`/`-` line counts, the bounded unified patch, plus how many messages arrived after its seq (capped at 500, `truncated` says so).      |
-| `checkpoints.rewind` | mutation | `files` restores the workspace (every repository of a multi-repo workspace in one call), `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                          |
+| Operation            | Kind     | Notes                                                                                                                                                                                                                                                                                           |
+| -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkpoints.create` | mutation | Manual save point: the newest message seq plus JJ metadata (one commit id per repository when the workspace spans several), or a content-addressed file snapshot. Reads the tree, so it says "runs only when the person asked".                                                                 |
+| `checkpoints.list`   | query    | A thread's checkpoints, newest first (`limit` 1–500, default 50).                                                                                                                                                                                                                               |
+| `checkpoints.diff`   | query    | What changed since a checkpoint, a message or a turn, up to the files as they are or, with `until`, to a later checkpoint: added/modified/removed files with `+`/`-` line counts, the bounded unified patch, plus how many messages arrived after its seq (capped at 500, `truncated` says so). |
+| `checkpoints.rewind` | mutation | `files` restores the workspace (every repository of a multi-repo workspace in one call), `conversation` forks the thread at the checkpoint's seq, or both in one transition. Requires `confirm: true`.                                                                                          |
 
 Every failure is typed with a `hint`: `CheckpointDiffInvalid`, `CheckpointSinceUnavailable`, `CheckpointNotFound`,
 `CheckpointNothingToRewind`, `CheckpointTreeTruncated`, `CheckpointWorkspaceUnavailable`, `CheckpointRepoFailed`,
@@ -35,6 +35,10 @@ Every failure is typed with a `hint`: `CheckpointDiffInvalid`, `CheckpointSinceU
 without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
 
 ## Changes since a turn or a message
+
+`until` ends the diff at a later checkpoint of the thread, or at `now`, the files as they are. Both sides then hold every
+recorded file, those git never committed included. A git repository whose side holds no such record (an older checkpoint,
+changed files over the limits, or a snapshot git has since removed) is refused with `CheckpointDiffInvalid` and what to do.
 
 `checkpoints.diff` reads from one baseline. `checkpointId` is a checkpoint from `checkpoints.list`; `since` resolves one
 instead:
@@ -56,7 +60,8 @@ a binary file, a file too large to compare line by line, an untracked file of a 
 jj/git runner itself keeps at most 64 KiB of output. A blob checkpoint compares the blobs it recorded against the files
 now: added, modified and removed files with no-final-newline markers, binary files flagged with null counts and no text
 hunks, reading only the stored blobs of changed files, and leaving a file too large to compare line by line (over 20 000 lines or
-a middle comparison over 1 000 000 cells) out with `patchTruncated`.
+a middle comparison over 1 000 000 cells) out with `patchTruncated`. When the snapshot limits left files out of either side, the
+diff says `patchTruncated` too, and a file missing from the later side is `removed` only when the folder no longer has it.
 
 The CLI is generated from the contract: `notre checkpoints diff <thread> --since-message <message>`, or
 `--since-turn <run>`, adds `--max-bytes` and `--json`. The recorded session is
@@ -89,7 +94,9 @@ const kernel = Effect.gen(function* () {
 
 `options`: `eachTurn` (default `true`; manual checkpoints still work with `runs` off or `eachTurn: false`),
 `forkOperationId` (default `threads.fork`), `blobs.{maxFiles,maxFileBytes,maxTotalBytes,ignore}` (fallback snapshot
-bounds), `jj.{command,environment,timeoutMs}`, `retention.maxPerThread` (default 100: the insert that goes past it drops
+bounds; the first three also bound the changed files a git checkpoint records), `jj.{command,environment,timeoutMs}`,
+`git.{command,environment,timeoutMs,treeTimeoutMs}` (`treeTimeoutMs`, default 5 000: how long a turn may wait for one
+repository's changed files to be recorded), `retention.maxPerThread` (default 100: the insert that goes past it drops
 the thread's oldest checkpoints, their file lists and the blobs no other checkpoint uses, in the same transaction;
 `test/retention.test.ts`).
 
@@ -107,7 +114,11 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
      commit id is an exact, immutable content reference; nothing is copied.
    - **Several repositories, or a git worktree** (`Workspace.vcs` is `multi`, or the member is git): a `repos` checkpoint
      records one entry per member repository (`name`, `project`, `workspacePath`, `vcs`) with its JJ operation/change/commit
-     ids or its git commit hash. Nothing is copied; one row holds the list as JSON.
+     ids or its git commit hash; one row holds the list as JSON. A git repository also gets a tree of its files as they
+     are, uncommitted and untracked ones included (`treeId`), which `until` reads: git copies the changed files into its own
+     object store, through a scratch index, so HEAD, the person's index and the files stay as they are. Changed files over
+     the `blobs` limits are not copied, and a git slower than `treeTimeoutMs` is stopped: the checkpoint then holds the
+     commit alone, which is all a rewind needs.
    - **Otherwise**: content-addressed snapshot of the files under `workspace.root` (default ignores: `.jj`, `.git`,
      `node_modules`, symlinks skipped). Each file is SHA-256 hashed and its bytes stored once per hash in
      `checkpoint_blobs`; `checkpoint_files` keeps the path list. A limit (files, per-file bytes, total bytes) marks the
@@ -173,7 +184,8 @@ Covers blobs, every operation, changes and rewinds against a real JJ repository 
    not undone, only file content (which is what people mean by "undo the turn").
 2. **Checkpoint lifetime.** The recorded commit id must still exist in the JJ repository. JJ's garbage collection after
    the op-log retention window could drop it; a much older checkpoint would then fail with `CheckpointRepoFailed`
-   instead of restoring. Pinning checkpoints with a bookmark is possible but pollutes the repository, so it is not done.
+   instead of restoring. Pinning checkpoints with a bookmark is possible but pollutes the repository, so it is not done. No commit names a git `treeId` either: git's own cleanup
+   removes it after about two weeks, and a diff with `until` then says so. A rewind uses the commit and is not affected.
 3. **Fallback fidelity.** The blob snapshot keeps file content only: executable bits, symlinks, empty folders and
    files over the limits are not restored. That is why JJ workspaces are the recommended setup.
 4. **No agent-loop end-to-end test here** because `@notrecode/models` (the scripted provider) is not one of this package's

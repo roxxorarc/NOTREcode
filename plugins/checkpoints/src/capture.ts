@@ -68,6 +68,8 @@ const captureRepo = Effect.fn('capture repo')(function* (
 ): Effect.fn.Return<CheckpointRepo, CheckpointRepoFailed> {
   if (repo.vcs === 'git') {
     const state = yield* deps.git.state(repo.path)
+    // Only a turn's own changes need it, so a checkout git cannot record (a file too large, or unreadable) still gets its checkpoint.
+    const tree = yield* Effect.option(deps.git.tree(repo.path))
     return {
       name: repo.name,
       project: repo.project,
@@ -76,6 +78,7 @@ const captureRepo = Effect.fn('capture repo')(function* (
       operationId: null,
       changeId: state.changeId,
       commitId: state.commitId,
+      ...(Option.isNone(tree) ? {} : { treeId: tree.value }),
     }
   }
   const state = yield* deps.jj.state(repo.path)

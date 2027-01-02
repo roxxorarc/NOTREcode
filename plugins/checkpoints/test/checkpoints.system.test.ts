@@ -10,7 +10,7 @@ import { workspacesCreate, workspacesGet } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
 import { checkpointsPlugin, type CheckpointsOptions } from '../src/plugin.ts'
-import { createThread, initGitRepoAt, initRepo, initRepoAt, jjEnvironment, messagesOf, runTurn, send, servicesAt, textsOf, turnPlugin } from './harness.ts'
+import { createThread, git, initGitRepoAt, initRepo, initRepoAt, jjEnvironment, messagesOf, runTurn, send, servicesAt, textsOf, turnPlugin } from './harness.ts'
 
 interface Repo {
   readonly root: string
@@ -92,6 +92,10 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
           const diff = yield* kernel.invoke(checkpointsDiff, { checkpointId: second.id })
           assert.deepStrictEqual(diff.files, [{ path: 'work.txt', change: 'modified', additions: 1, deletions: 1 }])
           assert.include(diff.patch, '+turn two')
+
+          const turnOneOnly = yield* kernel.invoke(checkpointsDiff, { checkpointId: first.id, until: second.id })
+          assert.deepStrictEqual(turnOneOnly.files, [{ path: 'work.txt', change: 'added', additions: 1, deletions: 0 }])
+          assert.include(turnOneOnly.patch, '+turn one')
 
           const refused = yield* Effect.flip(kernel.invokeEncoded(checkpointsRewind.id, { checkpointId: second.id, files: true, confirm: false }))
           assert.strictEqual(refused._tag, 'InvalidInput')
@@ -324,6 +328,87 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
           assert.isFalse(yield* fs.exists(path.join(workspace.path, 'web', 'w.txt')))
           assert.strictEqual(yield* fs.readFileString(path.join(workspace.path, 'api', 'README.md')), 'base\n')
           assert.strictEqual(yield* fs.readFileString(path.join(workspace.path, 'web', 'README.md')), 'base\n')
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
+    '`until` shows one turn of every repository: edits git never committed count for the turn that made them, and the folder is left as it was',
+    () =>
+      withFolder({}, ({ project, kernel, fs, path }) =>
+        Effect.gen(function* () {
+          const thread = yield* threadWithWorkspace(kernel, 'multi turns', project)
+          const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
+          const write = (repo: string, name: string, text: string) => fs.writeFileString(path.join(workspace.path, repo, name), text)
+          const point = kernel.invoke(checkpointsCreate, { threadId: thread.id })
+
+          const first = yield* point
+          yield* write('api', 'a.txt', 'api one\n')
+          yield* write('cli', 'README.md', 'cli one\n')
+          yield* write('cli', 'c.txt', 'one\n')
+          const second = yield* point
+          yield* write('api', 'a.txt', 'api two\n')
+          yield* write('cli', 'c.txt', 'two\n')
+          const third = yield* point
+          yield* write('cli', 'later.txt', 'later\n')
+
+          const between = (checkpointId: string, until: string) => kernel.invoke(checkpointsDiff, { checkpointId, until })
+          assert.deepStrictEqual((yield* between(first.id, second.id)).files, [
+            { path: 'api/a.txt', change: 'added', additions: 1, deletions: 0 },
+            { path: 'cli/c.txt', change: 'added', additions: 1, deletions: 0 },
+            { path: 'cli/README.md', change: 'modified', additions: 1, deletions: 1 },
+          ])
+          const turn = yield* between(second.id, third.id)
+          assert.deepStrictEqual(turn.files, [
+            { path: 'api/a.txt', change: 'modified', additions: 1, deletions: 1 },
+            { path: 'cli/c.txt', change: 'modified', additions: 1, deletions: 1 },
+          ])
+          assert.include(turn.patch, '-one\n+two')
+          assert.deepStrictEqual((yield* between(third.id, 'now')).files, [{ path: 'cli/later.txt', change: 'added', additions: 1, deletions: 0 }])
+          assert.lengthOf((yield* between(third.id, third.id)).files, 0)
+
+          // The files were recorded through an index of their own: the person's still knows none of them.
+          const since = yield* kernel.invoke(checkpointsDiff, { checkpointId: third.id })
+          assert.deepInclude(since.files, { path: 'cli/c.txt', change: 'added', additions: null, deletions: null })
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
+    'a turn whose files are too large for a tree of git, or whose tree git has removed, is refused with what to do about it',
+    () =>
+      withFolder({ blobs: { maxFileBytes: 1_000 } }, ({ project, kernel, fs, path }) =>
+        Effect.gen(function* () {
+          const thread = yield* threadWithWorkspace(kernel, 'no tree', project)
+          const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
+          const cli = path.join(workspace.path, 'cli')
+          const point = kernel.invoke(checkpointsCreate, { threadId: thread.id })
+          const treeOf = (checkpoint: typeof checkpointsCreate.output.Type) => checkpoint.repos.find(repo => repo.name === 'cli')?.treeId
+          const refusal = (checkpointId: string, until: string) =>
+            Effect.gen(function* () {
+              const refused = yield* Effect.flip(kernel.invoke(checkpointsDiff, { checkpointId, until }))
+              assert.strictEqual(refused._tag, 'CheckpointDiffInvalid')
+
+              return refused._tag === 'CheckpointDiffInvalid' ? refused.hint : ''
+            })
+
+          const first = yield* point
+          assert.isString(treeOf(first))
+          yield* fs.writeFileString(path.join(cli, 'dump.bin'), 'x'.repeat(1_001))
+          assert.match(yield* refusal(first.id, 'now'), /dump\.bin/u)
+          const large = yield* point
+          assert.isUndefined(treeOf(large), 'the checkpoint keeps the commit alone')
+          assert.match(yield* refusal(first.id, large.id), /too large/u)
+
+          yield* fs.remove(path.join(cli, 'dump.bin'))
+          yield* fs.writeFileString(path.join(cli, 'c.txt'), 'one\n')
+          const second = yield* point
+          assert.lengthOf((yield* kernel.invoke(checkpointsDiff, { checkpointId: first.id, until: second.id })).files, 1)
+          yield* git(['gc', '--quiet', '--prune=now'], cli).pipe(Effect.provide(NodeServices.layer))
+          assert.match(yield* refusal(first.id, second.id), /Git removed/u)
+          assert.match(yield* refusal(second.id, 'now'), /Git removed/u)
         }),
       ),
     90_000,

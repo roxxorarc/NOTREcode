@@ -163,13 +163,16 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        'thread {threadId}  {source|map:jj=workspace,none=no workspace}  base {base|default:none}',
+        { when: '{turn|missing:1}', lines: ['thread {threadId}  {source|map:jj=workspace,none=no workspace}  base {base|default:none}'] },
+        { when: '{turn|present:1}', lines: ['thread {threadId}  turn {turn.number}  {turn.label}'] },
         '{stats.files} {stats.files|map:1=file,*=files}  +{stats.additions} -{stats.deletions}{truncated|yes:  (truncated)}',
         { when: '{stats.binary|unless:0}', lines: ['binary files: {stats.binary}'] },
         { when: '{note}', lines: ['note: {note}'] },
         {
           each: 'files',
-          lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R}  [[{oldPath} → ]]{path}  +{additions} -{deletions}{binary|yes:  binary}'],
+          lines: [
+            '{status|map:added=A,modified=M,deleted=D,renamed=R}  [[{oldPath} → ]]{path}  +{additions} -{deletions}{binary|yes:  binary}{cut|yes:  too large to show}',
+          ],
         },
         { when: '{repos|count|unless:0}', lines: ['', 'repos:', { each: 'repos', lines: ['  {name}  base {base}'] }] },
       ],

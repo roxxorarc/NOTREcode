@@ -761,14 +761,19 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           )
         })
 
-      /** The whole change set of the thread's workspace, with each file's Viewed mark. */
+      /** The whole change set of the thread's workspace, or one turn's, with each file's Viewed mark. */
       const threadDiff = (input: typeof reviewsThreadDiff.input.Type) =>
         Effect.gen(function* () {
-          const changes = yield* RunChanges.thread({
-            threadId: input.threadId,
-            maxBytes: input.maxBytes ?? maxPatchBytes,
-            ...(input.revision === undefined ? {} : { revision: input.revision }),
-          })
+          if (input.turn !== undefined && input.revision !== undefined)
+            return yield* new ReviewsFailure({
+              message: 'changes are read for one turn or for one revision, not both at once',
+              hint: 'Pass `turn` or `revision`.',
+            })
+          const reads = { threadId: input.threadId, maxBytes: input.maxBytes ?? maxPatchBytes }
+          const changes =
+            input.turn === undefined
+              ? yield* RunChanges.thread({ ...reads, ...(input.revision === undefined ? {} : { revision: input.revision }) })
+              : yield* RunChanges.turn({ ...reads, turn: input.turn })
           const viewed = yield* store.viewedFiles(input.threadId)
           const revision = 'revision' in changes && typeof changes.revision === 'string' ? changes.revision : undefined
 
@@ -784,6 +789,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             repos: changes.repos,
             truncated: changes.truncated,
             ...(revision === undefined ? {} : { revision }),
+            ...('turn' in changes && changes.turn !== undefined ? { turn: changes.turn } : {}),
             note: changes.note,
           }
           return value

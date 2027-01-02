@@ -844,7 +844,7 @@ const drawn = {
       }),
   },
   reviews: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@notrecode/reviews/ui/review'))
         yield* mountIsland({
@@ -856,6 +856,11 @@ const drawn = {
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: reviewThread })),
           onEvent: () => {},
         })
+        // The picker opens and the third turn is picked, as a person would.
+        if (scene.startsWith('reviews-turn-changes')) {
+          yield* pressUntilShown(element, { press: '[data-review-turn-picker]', shows: '[data-review-turn="9"]' })
+          yield* pressUntilShown(element, { press: '[data-review-turn="9"]', shows: '[data-review-turns="9"]' })
+        }
       }),
   },
   // The Goal card is a `ContextCard`: the shell's context column draws it.

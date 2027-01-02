@@ -7,6 +7,7 @@ import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { type DiffFile } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
+import { TurnCheckpoint, TurnRanges } from '../turn-range.ts'
 import { diffColors } from './diff-colors.ts'
 import { Effect, Match, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@notrecode/web-plugin/design'
@@ -41,6 +42,11 @@ import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pict
  * clicked, `v` Viewed, `/` the filter. A file key moves the pane's own scroll lane (`RevealFile`), never the window and
  * never the focus. The panel's presentation (filter, folds, layout, current file) is its own model, so two Review panels
  * never share it (Writing plugins rule 7).
+ *
+ * The bar over the change set picks what it is of: All changes, the last answer, or one turn of the thread, read from the
+ * checkpoints around it (`reviews.threadDiff { turn }`). The choice is in the address bar. A turn is drawn from its hunks
+ * (its two sides are checkpoints, not revisions), carries no Viewed marks (those are of the whole change), and takes
+ * comments only while it ends at the files as they are: an older turn's lines may have moved since, and it says so.
  *
  * A changed image is drawn before and after with the size of each: after is the workspace's file, before the same read
  * (`fs.readImage`) at the pinned base commit.
@@ -163,8 +169,38 @@ const AccessAnswer = Schema.Struct({ rights: Schema.Array(Schema.String) })
 const mayComment = (rights: ThreadRights) => rights === null || rights.includes('comment')
 const ReviewsConfig = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
 
-/** This panel's shareable state: the file tree's filter (`p.reviews.<panel>.q`), so a link opens the same files. */
-export const reviewUrl = PanelUrl.make({ plugin: 'reviews', fields: { q: Schema.String }, defaults: { q: '' } })
+/**
+ * This panel's shareable state (`p.reviews.<panel>.<name>`), so a link opens the same files: the file tree's filter, and
+ * what the changes are of: `''` the whole thread, `last` the last answer, else the seq of the message that opened a turn.
+ */
+export const reviewUrl = PanelUrl.make({ plugin: 'reviews', fields: { q: Schema.String, turn: Schema.String }, defaults: { q: '', turn: '' } })
+
+/** A turn the picker offers: its number and first words, and whether a checkpoint holds what it changed. */
+const TurnChoice = Schema.Struct({
+  seq: Schema.Int,
+  number: Schema.Int,
+  label: Schema.String,
+  state: Schema.Literals(['kept', 'no-checkpoint', 'unanswered']),
+})
+type TurnChoice = typeof TurnChoice.Type
+
+/** `threads.turns` as the picker reads it, by operation id like the panel's other optional reads. */
+const TurnsAnswer = Schema.Struct({
+  turns: Schema.Array(Schema.Struct({ seq: Schema.Int, label: Schema.String, work: Schema.optionalKey(Schema.Unknown) })),
+})
+
+const CheckpointsAnswer = Schema.Array(TurnCheckpoint)
+
+/** The thread's turns with what `checkpoints.list` holds of each; without the checkpoints plugin none is kept. */
+const turnChoices = (turns: (typeof TurnsAnswer.Type)['turns'], checkpoints: ReadonlyArray<typeof TurnCheckpoint.Type>): ReadonlyArray<TurnChoice> => {
+  const starts = TurnRanges.starts(turns, checkpoints)
+  return turns.map(({ seq, label, work }, index) => ({
+    seq,
+    number: index + 1,
+    label,
+    state: starts[index] !== undefined ? 'kept' : work === null ? 'unanswered' : 'no-checkpoint',
+  }))
+}
 
 export const ReviewMessage = UiSchema.TaggedEnum({
   /**
@@ -183,6 +219,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
     highlightMax: Schema.optionalKey(Schema.Int),
     /** The people's open discussions on the workspace's lines (comments); absent without the comments plugin. */
     discussions: Schema.optionalKey(Schema.Array(Discussion)),
+    /** The thread's turns, oldest first; absent for a panel of one revision, or when they could not be read. */
+    turns: Schema.optionalKey(Schema.Array(TurnChoice)),
   },
   /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
   Refused: { hint: Schema.String },
@@ -198,7 +236,12 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ToggledFold: { path: Schema.String },
   FilteredFiles: { query: Schema.String },
   /** This panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { q: Schema.String },
+  ReadUrl: { q: Schema.String, turn: Schema.String },
+  /** The bar's picker opens or closes. */
+  ToggledTurns: {},
+  ClosedTurns: {},
+  /** What the changes are of: `''` the whole thread, `last`, or a turn's id. */
+  ChoseTurn: { turn: Schema.String },
   /** `/`: the filter takes the focus. */
   FocusedFilter: {},
   Focused: {},
@@ -247,9 +290,9 @@ export const ReviewMessage = UiSchema.TaggedEnum({
 /** The parameters this panel reads: the thread whose change set it shows, and optionally one revision of it. */
 const ThreadParams = Schema.Struct({ threadId: ThreadId, revision: Schema.optionalKey(Schema.String) })
 
-/** `reviews.threadDiff` and the person's comments on its lines (annotation drafts naming a file). */
+/** `reviews.threadDiff` of what the bar picked, the person's comments on its lines (annotation drafts naming a file) and the thread's turns. */
 export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/LoadThreadDiff', {
-  args: {},
+  args: { turn: Schema.String },
   success: ReviewMessage,
   mode: 'switch',
 }) {
@@ -259,13 +302,17 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
 
-      return () =>
+      return ({ turn }: { readonly turn: string }) =>
         islandParams(ThreadParams).pipe(
           Effect.provideService(IslandParams, params),
           Effect.flatMap(({ threadId, revision }) =>
             Effect.all(
               [
-                client.invoke(reviewsThreadDiff, revision === undefined || revision === '' ? { threadId } : { threadId, revision }),
+                client.invoke(
+                  reviewsThreadDiff,
+                  // A panel of one revision keeps it: it has no picker, so a turn in its address names nothing.
+                  revision !== undefined && revision !== '' ? { threadId, revision } : turn === '' ? { threadId } : { threadId, turn },
+                ),
                 // The person's rights first (unknown without the members plugin), and their drafts only when they comment:
                 // a viewer's panel asks for none.
                 client.invokeById('threads.access', { thread: threadId }, { readOnly: true }).pipe(
@@ -295,6 +342,25 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                   Effect.map(read => read.settings.some(setting => setting.key === 'reviews.markViewedOnScroll' && setting.value === true)),
                   Effect.orElseSucceed(() => false),
                 ),
+                // What the picker offers. No checkpoints plugin reads as no checkpoint; no turns, as no picker.
+                revision !== undefined && revision !== ''
+                  ? Effect.succeed([])
+                  : Effect.all(
+                      [
+                        client.invokeById('threads.turns', { thread: threadId }, { readOnly: true }).pipe(
+                          Effect.flatMap(Schema.decodeUnknownEffect(TurnsAnswer)),
+                          Effect.map(answer => answer.turns),
+                        ),
+                        client.invokeById('checkpoints.list', { threadId, limit: 500 }, { readOnly: true }).pipe(
+                          Effect.flatMap(Schema.decodeUnknownEffect(CheckpointsAnswer)),
+                          Effect.orElseSucceed((): ReadonlyArray<typeof TurnCheckpoint.Type> => []),
+                        ),
+                      ],
+                      { concurrency: 'unbounded' },
+                    ).pipe(
+                      Effect.map(([turns, checkpoints]) => turnChoices(turns, checkpoints)),
+                      Effect.orElseSucceed((): ReadonlyArray<TurnChoice> => []),
+                    ),
                 // The revisions the texts are read at; without the workspace's `vcs.*` the files are drawn from their hunks.
                 client
                   .invoke(vcsResolveSource, {
@@ -310,8 +376,8 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, { rights, comments }, discussions, markViewedOnScroll, pinned, highlightMax]) =>
-                  ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }),
+                onSuccess: ([diff, { rights, comments }, discussions, markViewedOnScroll, turns, pinned, highlightMax]) =>
+                  ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions, turns }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -577,6 +643,28 @@ const styles = {
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
   }),
+  /** What the changes are of, over the summary bar: the picker, then what a turn cannot do here. It scrolls away. */
+  turnBar: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 1.5,
+    minWidth: 0,
+    minHeight: '40px',
+    paddingInline: 1,
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+  }),
+  /** Beside the kit's ghost button, which brings the rest. */
+  turnTrigger: css.class({ maxWidth: 'min(420px, 100%)', marginLeft: -1 }),
+  turnLabel: css.class({ minWidth: 0 }),
+  turnNote: css.class({ margin: 0, paddingBlock: 0.5, minWidth: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  turnMenu: css.class({ width: 'min(400px, calc(100vw - 24px))', maxHeight: 'min(60vh, 440px)', overflowY: 'auto' }),
+  /** A turn's own number, in a column so the words line up. */
+  turnNumber: css.class({ flex: 'none', minWidth: '20px', color: 'fg-muted', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
+  turnMark: css.class({ width: '14px', height: '14px', flex: 'none' }),
+  turnState: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   summaryEnd: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginLeft: 'auto' }),
   count: css.class({ color: 'fg', fontWeight: 'medium', '@container review-pane (max-width: 720px)': { display: 'none' } }),
   // Flat like the bar it sits in: a ghost button, no frame of its own.
@@ -930,6 +1018,13 @@ const Chunk = Schema.Struct({ count: Schema.Int, delta: Schema.Int })
 const ReviewModel = Schema.Struct({
   threadId: Schema.String,
   diff: Schema.NullOr(ThreadDiff),
+  /** What the changes are of, as the address says it (`reviewUrl`); null until it is read. */
+  turn: Schema.NullOr(Schema.String),
+  /** The thread's turns the picker offers, oldest first; none hides it. */
+  turns: Schema.Array(TurnChoice),
+  turnsOpen: Schema.Boolean,
+  /** The person could comment on this change set's lines, whatever the turn shown takes. */
+  mayComment: Schema.Boolean,
   /** The file the keys act on; `''` until the first read lands. */
   file: Schema.String,
   layout: Schema.Literals(['unified', 'split']),
@@ -1064,8 +1159,11 @@ const blocksOf = (added: number, deleted: number): ReadonlyArray<'add' | 'del' |
   return Array.from({ length: 5 }, (_, index) => (index < green ? 'add' : 'del'))
 }
 
-/** A file's base and head drawn from its hunks alone: each line at its number, the unchanged ones between blank. */
-export const fromHunks = (file: FileRow) => {
+/** What stands for a line a turn's diff does not hold, once its folded run is opened: never an empty line, which would read as the file's own. */
+const unheldLine = '⋯ unchanged, not in this diff'
+
+/** A file's base and head drawn from its hunks alone: each line at its number, the unchanged ones between blank, or as `unheld`. */
+export const fromHunks = (file: FileRow, unheld = '') => {
   const base: Array<string> = []
   const head: Array<string> = []
   for (const hunk of file.hunks)
@@ -1073,14 +1171,16 @@ export const fromHunks = (file: FileRow) => {
       if (line.kind !== 'add' && line.oldLine !== null) base[line.oldLine - 1] = line.text
       if (line.kind !== 'delete' && line.newLine !== null) head[line.newLine - 1] = line.text
     }
-  const join = (lines: Array<string>) => Array.from(lines, line => line ?? '').join('\n')
+  const join = (lines: Array<string>) => Array.from(lines, line => line ?? unheld).join('\n')
   return { base: file.status === 'added' ? null : join(base), head: file.status === 'deleted' ? null : join(head) }
 }
 
 /** The texts the renderer draws: the ones read for this version of the file, else the ones its hunks give. */
 const textsOf = (model: ReviewModel, file: FileRow) => {
   const read = model.texts[file.path]
-  return read !== undefined && read.state === 'read' && read.hunkHash === file.hunkHash ? { ...read, real: true } : { ...fromHunks(file), real: false }
+  return read !== undefined && read.state === 'read' && read.hunkHash === file.hunkHash
+    ? { ...read, real: true }
+    : { ...fromHunks(file, model.diff?.turn === undefined ? '' : unheldLine), real: false }
 }
 
 /** The reads the open files with lines still need, each held as `reading` until it answers. */
@@ -1134,6 +1234,12 @@ const imageSides = (file: FileRow): ReadonlyArray<ImageSide> => {
 
 /** What the old side says when the change set names no base commit (a workspace of several repositories). */
 const noBase = 'The version before can’t be read here: this change set names no single base commit.'
+/** What a side of a turn says when only its checkpoint holds it, which no read serves as a picture. */
+const noTurnImage = 'The picture as this turn had it can’t be read here.'
+
+/** Why one side of a picture is not read, or `''`: never another version in its place. */
+const unreadSide = (diff: ThreadDiff, side: Side, version: string): string =>
+  diff.turn !== undefined ? (side === 'old' || !diff.turn.current ? noTurnImage : '') : side === 'old' && version === '' ? noBase : ''
 
 /** The images the open files still need read, each held with its version until it answers; a picture drawn stays meanwhile. */
 const imageReads = (model: ReviewModel, diff: ThreadDiff, pinned: Pinned | null) => {
@@ -1148,14 +1254,15 @@ const imageReads = (model: ReviewModel, diff: ThreadDiff, pinned: Pinned | null)
     )
     .filter(({ path, side, version }) => model.images[imageKey(side, path)]?.version !== version)
   const held = ({ path, side, version }: (typeof missing)[number]): Image => {
-    if (side === 'old' && version === '') return { version, src: '', bytes: 0, error: noBase }
+    const unread = unreadSide(diff, side, version)
+    if (unread !== '') return { version, src: '', bytes: 0, error: unread }
     const drawn = model.images[imageKey(side, path)]
     return { version, src: drawn?.src ?? '', bytes: drawn?.bytes ?? 0, error: '' }
   }
   return {
     images: { ...model.images, ...Object.fromEntries(missing.map(each => [imageKey(each.side, each.path), held(each)])) },
     reads: missing.flatMap(({ path, side, from, revision, version }) =>
-      side === 'old' && version === '' ? [] : [LoadImage.make({ threadId: diff.threadId, path, side, from, revision })],
+      unreadSide(diff, side, version) !== '' ? [] : [LoadImage.make({ threadId: diff.threadId, path, side, from, revision })],
     ),
   }
 }
@@ -1325,6 +1432,13 @@ const codeMessage = (file: string, event: CodeEvent) =>
     Narrow: () => Component.noop,
   })
 
+/** Why there is no file: nothing changed, or, for a turn, more changed than can be compared. */
+const noFileWords = (diff: ThreadDiff): string => {
+  if (diff.turn === undefined) return 'No changed file.'
+
+  return diff.truncated ? 'No file to show: what this turn changed is too large to compare.' : 'This turn changed no file.'
+}
+
 /** An open file: its code (or its image, or why there is none), the comment input and its comments. */
 const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   const comments = fileComments(model, file)
@@ -1342,7 +1456,13 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
         : h.p
             .attr('data-review-no-hunks', '')
             .class(styles.note)
-            .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.'),
+            .children(
+              file.binary
+                ? 'Binary file: no line to comment on.'
+                : file.cut === true
+                  ? 'Its lines are left out: the change is too large to show whole.'
+                  : 'No line change in this file.',
+            ),
       ...foot,
     )
   const texts = textsOf(model, file)
@@ -1569,18 +1689,22 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
                   .on('click', () => ReviewMessage.AskedComment({ file: file.path }))
                   .children(h.span.class(classes(styles.icon, iconMasks.chat)).attr('aria-hidden', 'true')),
               ]),
-          h.label
-            .attr('data-head-row2', '')
-            .class(file.viewed ? styles.viewedOn : styles.viewed)
-            .children(
-              h.input
-                .attr('type', 'checkbox')
-                .attr('data-review-viewed', file.path)
-                .attr('aria-keyshortcuts', 'v')
-                .checked(file.viewed)
-                .on('click', () => ReviewMessage.ToggledViewed({ path: file.path })),
-              h.span.attr('data-viewed-word', '').children('Viewed'),
-            ),
+          ...(diff.turn !== undefined
+            ? []
+            : [
+                h.label
+                  .attr('data-head-row2', '')
+                  .class(file.viewed ? styles.viewedOn : styles.viewed)
+                  .children(
+                    h.input
+                      .attr('type', 'checkbox')
+                      .attr('data-review-viewed', file.path)
+                      .attr('aria-keyshortcuts', 'v')
+                      .checked(file.viewed)
+                      .on('click', () => ReviewMessage.ToggledViewed({ path: file.path })),
+                    h.span.attr('data-viewed-word', '').children('Viewed'),
+                  ),
+              ]),
         ),
       open && bodyView(h, model, file),
     )
@@ -1657,6 +1781,119 @@ const folderView = ReviewDef.fragment((h, model: ReviewModel, folder: Folder, pr
   ),
 )
 
+/** What the picker says of a turn no checkpoint holds; a kept one says nothing. */
+const turnStateText = { kept: '', 'no-checkpoint': 'No checkpoint', unanswered: 'No answer yet' } satisfies Record.ReadonlyRecord<TurnChoice['state'], string>
+
+/** Why a turn's lines take no comment, or what else it holds: the bar's words beside the picker. */
+const turnNotes = (model: ReviewModel): ReadonlyArray<string> => {
+  const diff = model.diff
+  if (diff === null || diff.turn === undefined || diff.source === 'none') return []
+  return [
+    ...(diff.note === null ? [] : [diff.note]),
+    ...(diff.turn.current || !model.mayComment || diff.files.length === 0
+      ? []
+      : ['Comments are off: the lines of an older turn may have moved since. Comment in All changes.']),
+  ]
+}
+
+const wholeLabels: Readonly<Record<string, string>> = { '': 'All changes', last: 'Last answer' }
+const chosenLabel = (turns: ReadonlyArray<TurnChoice>, chosen: string): string => {
+  const turn = turns.find(each => String(each.seq) === chosen)
+  return wholeLabels[chosen] ?? (turn === undefined ? 'One turn' : `${String(turn.number)} · ${turn.label}`)
+}
+
+/** What the changes are of: All changes, Last answer, or one turn, newest first. It stays while a choice is read or fails. */
+const turnBar = ReviewDef.fragment((h, model: ReviewModel) => {
+  // A panel of one revision keeps it, whatever its address says.
+  if (model.diff?.revision !== undefined || (model.turns.length === 0 && (model.turn ?? '') === '')) return []
+  const chosen = model.turn ?? ''
+  const trigger = `review-turn-${model.threadId}`
+  const label = chosenLabel(model.turns, chosen)
+  const choices = [
+    { value: 'all', turn: '', number: '', label: 'All changes', state: '' },
+    { value: 'last', turn: 'last', number: '', label: 'Last answer', state: '' },
+    ...model.turns
+      .toReversed()
+      .map(turn => ({ value: String(turn.seq), turn: String(turn.seq), number: String(turn.number), label: turn.label, state: turnStateText[turn.state] })),
+  ]
+  return [
+    h.div
+      .attr('data-review-turns', chosen)
+      .class(styles.turnBar)
+      .children(
+        MenuTrigger(h, {
+          element: h.button
+            .attr('type', 'button')
+            .attr('id', trigger)
+            .attr('data-review-turn-picker', '')
+            .attr('aria-label', `Show the changes of: ${label}`)
+            .class(classes(buttonClasses.ghostSm, styles.turnTrigger)),
+          props: { open: model.turnsOpen, popupId: 'review-turns-menu' },
+          onPress: ReviewMessage.ToggledTurns(),
+        }).children(
+          h.span.class(classes(truncate, styles.turnLabel)).children(label),
+          h.span.class(classes(styles.turnMark, iconMasks.chevronDown)).attr('aria-hidden', 'true'),
+        ),
+        ...(model.turnsOpen
+          ? [
+              Menu(h, {
+                key: 'turns-menu',
+                props: {
+                  open: true,
+                  id: 'review-turns-menu',
+                  triggerId: trigger,
+                  items: choices.map(({ value, label }) => ({ value, label })),
+                  side: 'bottom',
+                  align: 'start',
+                },
+                onEmit: {
+                  Picked: ({ value }) => {
+                    const choice = choices.find(each => each.value === value)
+                    return choice === undefined ? undefined : ReviewMessage.ChoseTurn({ turn: choice.turn })
+                  },
+                  Highlighted: () => undefined,
+                  RequestedQuery: () => undefined,
+                  Settled: () => undefined,
+                  RequestedOpen: () => undefined,
+                  RequestedClose: () => ReviewMessage.ClosedTurns(),
+                },
+                view: menu =>
+                  menu.positioner(h.div.class(styles.menuPositioner)).children(
+                    menu
+                      .popup(h.div.class(classes(styles.menuPopup, styles.turnMenu)))
+                      .attr('aria-label', 'Show the changes of')
+                      .children(
+                        ...choices.map(choice =>
+                          menu
+                            .item({ element: h.div, value: choice.value })
+                            .class(styles.menuEntry)
+                            .attr('data-review-turn', choice.value)
+                            .attr('role', 'menuitemradio')
+                            .attr('aria-checked', String(choice.turn === chosen))
+                            .children(
+                              h.span.class(choice.turn === chosen ? classes(styles.turnMark, iconMasks.check) : styles.turnMark).attr('aria-hidden', 'true'),
+                              choice.number !== '' && h.span.class(styles.turnNumber).children(choice.number),
+                              h.span.class(classes(styles.menuLabel, truncate)).children(choice.label),
+                              choice.state !== '' && h.span.class(styles.turnState).children(choice.state),
+                            ),
+                        ),
+                      ),
+                  ),
+              }),
+            ]
+          : []),
+        ...turnNotes(model).map(note => h.p.attr('data-review-turn-note', '').class(styles.turnNote).children(note)),
+      ),
+  ]
+})
+
+/** What the totals compare: the files before the turn, the revision's parent, or the thread's base. */
+const againstText = (diff: ThreadDiff): string => {
+  if (diff.turn !== undefined) return `Turn ${String(diff.turn.number)} against the files as they were before it`
+  if (diff.revision !== undefined) return `Revision ${diff.revision.slice(0, 12)} against its parent`
+  return diff.base === '' ? 'No base revision' : `Against ${diff.base.slice(0, 12)}`
+}
+
 /** GitHub's toolbar: the file count, the review's progress, the totals, then Unified and Split. */
 const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff) => {
   const viewed = diff.files.filter(file => file.viewed).length
@@ -1674,7 +1911,7 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
         .on('click', () => ReviewMessage.ToggledTree())
         .children(h.span.class(classes(styles.icon, iconMasks.folder)).attr('aria-hidden', 'true'), files),
       h.span.class(styles.count).children(files),
-      ...(diff.files.length === 0
+      ...(diff.files.length === 0 || diff.turn !== undefined
         ? []
         : [
             h.span.class(styles.progress).children(
@@ -1687,23 +1924,17 @@ const summaryView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff)
           ]),
       h.span
         .class(styles.progress)
-        .attr(
-          'data-tip',
-          diff.revision !== undefined
-            ? `Revision ${diff.revision.slice(0, 12)} against its parent`
-            : diff.base === ''
-              ? 'No base revision'
-              : `Against ${diff.base.slice(0, 12)}`,
-        )
+        .attr('data-tip', againstText(diff))
         .children(
           h.span.class(classes(diffColors.added, styles.added)).children(`+${diff.stats.additions}`),
           h.span.class(classes(diffColors.removed, styles.removed)).children(`−${diff.stats.deletions}`),
           blocksView(h, { additions: diff.stats.additions, deletions: diff.stats.deletions }),
         ),
       ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.aside).children(`${diff.stats.binary} binary`)]),
-      h.span
-        .class(styles.aside)
-        .children(diff.revision !== undefined ? `revision ${diff.revision.slice(0, 12)}` : diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
+      diff.turn === undefined &&
+        h.span
+          .class(styles.aside)
+          .children(diff.revision !== undefined ? `revision ${diff.revision.slice(0, 12)}` : diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
       ...(diff.repos.length === 0
         ? []
         : [h.span.class(styles.aside).children(TextKit.plural({ count: diff.repos.length, one: 'repository', many: 'repositories' }))]),
@@ -1791,6 +2022,24 @@ const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('d
 /** The model moved to one file's head: the keys act on it and the lane scrolls to it. */
 const atFile = (model: ReviewModel, path: string) => ({ file: path, reveal: model.reveal + 1 })
 
+/** Reads what the bar shows, again after a comment or a failure. */
+const read = (model: ReviewModel) => LoadThreadDiff.make({ turn: model.turn ?? '' })
+
+/** The model before another change set is read: nothing of the one shown stays, a turn's lines are not the thread's. */
+const reading = {
+  diff: null,
+  texts: {},
+  images: {},
+  fold: {},
+  chunks: {},
+  place: null,
+  editing: null,
+  draft: '',
+  menu: '',
+  error: '',
+  turnsOpen: false,
+} as const
+
 const focusFilter = HtmlCommand.focus(FilterField, () => ReviewMessage.Focused())
 
 /**
@@ -1840,6 +2089,10 @@ export const ReviewNoDeps = ReviewDef.make({
     $.set({
       threadId: '',
       diff: null,
+      turn: null,
+      turns: [],
+      turnsOpen: false,
+      mayComment: false,
       file: '',
       layout: 'unified',
       wrap: false,
@@ -1864,20 +2117,27 @@ export const ReviewNoDeps = ReviewDef.make({
       texts: {},
       highlightMax: defaultHighlightMax,
       markViewedOnScroll: false,
-    }).run(
-      reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
-      LoadThreadDiff.make(),
-    ),
+      // The address says what to read, so its answer runs the first read.
+    }).run(reviewUrl.load(values => ReviewMessage.ReadUrl(values))),
   update: {
-    Loaded: ($, { diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }) => {
+    Loaded: ($, { diff: answered, comments: drafts, rights, markViewedOnScroll, pinned, highlightMax, discussions, turns }) => {
+      const turn = answered.turn
+      // The Viewed marks are of the thread's whole change of a file: none folds a turn's.
+      const diff = turn === undefined ? answered : { ...answered, files: answered.files.map(file => ({ ...file, viewed: false })) }
+      const may = drafts !== null && mayComment(rights ?? null)
+      // A comment is on a line of the files as they are, or of the thread's base: an older turn shows neither, and the
+      // side before the current turn is no base.
+      const placed = turn === undefined ? drafts : turn.current ? (drafts ?? []).filter(comment => comment.side === 'new') : null
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
       const loaded = $.evolve({
         threadId: diff.threadId,
         diff,
-        comments: comments === null || !mayComment(rights ?? null) ? null : [...comments],
-        discussions: [...(discussions ?? [])],
+        comments: !may || placed === null ? null : [...placed],
+        mayComment: may,
+        turns: turns === undefined ? $.model.turns : [...turns],
+        discussions: turn === undefined || turn.current ? [...(discussions ?? [])] : [],
         file,
         editing: null,
         draft: '',
@@ -1886,7 +2146,8 @@ export const ReviewNoDeps = ReviewDef.make({
         busy: false,
         markViewedOnScroll: markViewedOnScroll ?? $.model.markViewedOnScroll,
         highlightMax: highlightMax ?? $.model.highlightMax,
-        pinned: pinned === undefined ? $.model.pinned : pinned,
+        // A turn's two sides are checkpoints, not the workspace's revisions: it is drawn from its hunks.
+        pinned: turn !== undefined ? null : pinned === undefined ? $.model.pinned : pinned,
       })
       const { held, reads } = withReads(loaded.model)
       return loaded.evolve(held).run(...reads)
@@ -1918,7 +2179,13 @@ export const ReviewNoDeps = ReviewDef.make({
       return next.evolve(held).run(...reads)
     },
     FilteredFiles: ($, { query }) => $.evolve({ filter: query }).run(reviewUrl.save({ q: query })),
-    ReadUrl: ($, { q }) => $.evolve({ filter: q }),
+    // Opening, and Back or Forward: another choice reads its changes, the same one only takes the filter.
+    ReadUrl: ($, { q, turn }) =>
+      turn === $.model.turn ? $.evolve({ filter: q }) : $.evolve({ ...reading, filter: q, turn }).run(LoadThreadDiff.make({ turn })),
+    ToggledTurns: $ => $.evolve({ turnsOpen: !$.model.turnsOpen }),
+    ClosedTurns: $ => $.evolve({ turnsOpen: false }),
+    // The choice shown is read again too: a turn may have ended since.
+    ChoseTurn: ($, { turn }) => $.evolve({ ...reading, turn }).run(reviewUrl.save({ turn }, 'push'), LoadThreadDiff.make({ turn })),
     FocusedFilter: $ => $.evolve({ treeOpen: true }).run(focusFilter),
     Focused: $ => $,
     ToggledTree: $ => $.evolve({ treeOpen: !$.model.treeOpen }),
@@ -1931,12 +2198,23 @@ export const ReviewNoDeps = ReviewDef.make({
     AskedComment: ($, { file }) => {
       const known = $.model.diff?.files.find(each => each.path === file)
       if (known === undefined || $.model.comments === null) return $
-      return $.evolve({ editing: lineFor($.model, known), draft: '', error: '' })
+      const at = lineFor($.model, known)
+      const line = $.model.diff?.turn !== undefined && at.side === 'old' ? firstChangeOf(known) : at.line
+      return $.evolve({ editing: { ...at, line, side: $.model.diff?.turn === undefined ? at.side : 'new' }, draft: '', error: '' })
     },
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     ToggledWrap: $ => $.evolve({ wrap: !$.model.wrap }),
     // Without the annotations plugin a line has nowhere to keep a comment: no input opens.
-    OpenedEditor: ($, { file, line, side }) => ($.model.comments === null ? $.evolve({}) : $.evolve({ editing: { file, line, side }, draft: '', error: '' })),
+    OpenedEditor: ($, { file, line, side }) => {
+      if ($.model.comments === null) return $.evolve({})
+      // The side before a turn is no revision the comment could name, so its line would be another one in All changes.
+      if ($.model.diff?.turn !== undefined && side === 'old')
+        return $.evolve({ editing: null, error: 'A line this turn removed takes comments in All changes only.' })
+      // A line the turn's diff lacks has no words here to quote, and the comment is anchored by them.
+      if (lineTextOf($.model, { file, line, side }) === unheldLine)
+        return $.evolve({ editing: null, error: 'This diff does not hold that line. Comment on it in All changes.' })
+      return $.evolve({ editing: { file, line, side }, draft: '', error: '' })
+    },
     ClosedEditor: $ => $.evolve({ editing: null, draft: '' }),
     ToggledFileMenu: ($, { path }) => $.evolve({ menu: $.model.menu === path ? '' : path }),
     ClosedFileMenu: $ => $.evolve({ menu: '' }),
@@ -1963,15 +2241,15 @@ export const ReviewNoDeps = ReviewDef.make({
       })
       return $.evolve({ busy: true, error: '' }).run(comment)
     },
-    Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),
+    Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(read($.model)),
     // Each read is the whole answer for the people shown: a picture removed since the last one goes.
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    Retried: $ => $.evolve({ error: '' }).run(LoadThreadDiff.make()),
+    Retried: $ => $.evolve({ error: '' }).run(read($.model)),
     ToggledViewed: ($, { path }) => {
       const diff = $.model.diff
       const file = diff?.files.find(known => known.path === path)
-      if (diff === null || file === undefined) return $.evolve({})
+      if (diff === null || diff.turn !== undefined || file === undefined) return $.evolve({})
       const viewed = !file.viewed
       const next = withViewed(diff, [path], viewed)
       // A hand fold gives way to the mark: viewed folds the file, unviewed opens it (GitHub).
@@ -1993,7 +2271,7 @@ export const ReviewNoDeps = ReviewDef.make({
     ScrolledPast: ($, { path }) => {
       const diff = $.model.diff
       const file = diff?.files.find(known => known.path === path)
-      if (!$.model.markViewedOnScroll || diff === null || file === undefined || file.viewed) return $.evolve({})
+      if (!$.model.markViewedOnScroll || diff === null || diff.turn !== undefined || file === undefined || file.viewed) return $.evolve({})
       const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, hunkHash: file.hunkHash }], viewed: true })
       return $.evolve({ diff: withViewed(diff, [path], true), fold: { ...$.model.fold, [path]: true } }).run(mark)
     },
@@ -2019,6 +2297,7 @@ export const ReviewNoDeps = ReviewDef.make({
         .attrs(key)
         .class(panelClasses.page)
         .children(
+          ...turnBar(h, model),
           model.error !== ''
             ? PanelParts.failedRead(h, {
                 title: 'Couldn’t read the changes. The thread’s files are untouched.',
@@ -2035,9 +2314,10 @@ export const ReviewNoDeps = ReviewDef.make({
         .attrs(key)
         .class(panelClasses.page)
         .children(
+          ...turnBar(h, model),
           PanelParts.empty(h, {
             icon: iconMasks.diff,
-            title: 'No workspace yet',
+            title: model.turn === '' || model.turn === null ? 'No workspace yet' : 'No changes to show for this turn',
             text: (diff.note ?? 'This thread has no change set yet.').replaceAll('`', ''),
             marker: 'data-review-empty',
           }),
@@ -2056,8 +2336,18 @@ export const ReviewNoDeps = ReviewDef.make({
           model.error === ''
             ? h.p.attr('data-review-error', '')
             : h.p.attr('data-review-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          ...turnBar(h, model),
           summaryView(h, model, diff),
-          ...(diff.truncated ? [h.p.attr('data-review-truncated', '').class(styles.subtle).children('A large change: only its first files are listed.')] : []),
+          ...(diff.truncated
+            ? [
+                h.p
+                  .attr('data-review-truncated', '')
+                  .class(styles.subtle)
+                  .children(
+                    diff.turn === undefined ? 'A large change: only its first files are listed.' : 'A large change: some files, or their lines, are left out.',
+                  ),
+              ]
+            : []),
           h.div
             .attr('data-review-body', '')
             .class(styles.layout)
@@ -2085,7 +2375,7 @@ export const ReviewNoDeps = ReviewDef.make({
                     .attr('aria-label', 'Changed files')
                     .children(
                       files.length === 0
-                        ? noteView(h, 'no-match', diff.files.length === 0 ? 'No changed file.' : 'No file matches.')
+                        ? noteView(h, 'no-match', diff.files.length > 0 ? 'No file matches.' : diff.truncated ? 'No file to show.' : 'No changed file.')
                         : folderView(h, model, folderOf(diff.files.filter(file => shownSet.has(file.path))), ''),
                     ),
                 ),
@@ -2095,7 +2385,7 @@ export const ReviewNoDeps = ReviewDef.make({
                 .onMount(RevealFile({ file: model.file, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
                 .children(
                   ...(files.length === 0
-                    ? [noteView(h, 'no-file', diff.files.length === 0 ? 'No changed file.' : 'No file matches the filter.')]
+                    ? [noteView(h, 'no-file', diff.files.length > 0 ? 'No file matches the filter.' : noFileWords(diff))]
                     : files.map(file => fileView(h, model, diff, file))),
                 ),
             ),

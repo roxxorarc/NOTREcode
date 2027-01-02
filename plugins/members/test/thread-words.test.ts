@@ -20,6 +20,7 @@ const namingThread = (id: string): ReadonlyArray<readonly [string, Schema.Json]>
   ['reviews.waiting', { threadId: id }],
   ['reviews.changes', { threadId: id, runId: 'none' }],
   ['reviews.threadDiff', { threadId: id }],
+  ['reviews.threadDiff', { threadId: id, turn: 'last' }],
   ['workspaces.diff', { thread: id }],
   ['workspaces.paths', { thread: id }],
   ['workspaces.status', { thread: id }],

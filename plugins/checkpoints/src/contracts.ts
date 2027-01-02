@@ -25,6 +25,8 @@ export const CheckpointRepo = Schema.Struct({
   changeId: Schema.NullOr(Schema.String),
   /** The immutable commit id `checkpoints.rewind` restores from. */
   commitId: Schema.NullOr(Schema.String),
+  /** Git's tree of every file at capture time, uncommitted ones included: what `checkpoints.diff` reads with `until`. */
+  treeId: Schema.optionalKey(Schema.String),
 })
 export type CheckpointRepo = typeof CheckpointRepo.Type
 
@@ -215,9 +217,9 @@ export const CheckpointDiffResult = Schema.Struct({
   files: Schema.Array(DiffFile),
   /** More files changed than one page reports (500); narrow the work or rewind. */
   truncated: Schema.Boolean,
-  /** The unified (`--git`) patch from the baseline to now, cut at a file boundary past `maxBytes`; a blob checkpoint diffs its recorded blobs against the files now. */
+  /** The unified (`--git`) patch from the baseline to now (or to `until`), cut at a file boundary past `maxBytes`; a blob checkpoint diffs its recorded blobs against the files now. */
   patch: Schema.String,
-  /** The patch hit the byte bound, a file was too large to line-diff, or the runner's output bound; the files past it carry no patch section. */
+  /** The patch hit the byte bound, the snapshot limits left files out of one side, a file was too large to line-diff, or the runner's output bound; the files past it carry no patch section. */
   patchTruncated: Schema.Boolean,
   conversation: Schema.Struct({
     /** Messages posted after the checkpoint, capped at 500; `truncated` says more exist. */
@@ -244,12 +246,16 @@ export const checkpointsDiff = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. `since` resolves to the checkpoint taken at or before that message (the turn it started) or turn; `maxBytes` bounds the patch. Read-only.',
+    'What changed since a checkpoint, a message or an agent turn: the changed files with line counts, the bounded unified patch, and the messages posted after it. `since` resolves to the checkpoint taken at or before that message (the turn it started) or turn; `until` ends the comparison at a later checkpoint, so the changes of one turn show; `maxBytes` bounds the patch. Read-only.',
   input: Schema.Struct({
     checkpointId: Schema.optionalKey(CheckpointId),
     /** The thread a `since.message` belongs to; required with `since.message` (the CLI falls back to NOTRE_THREAD_ID). */
     threadId: Schema.optionalKey(ThreadId),
     since: Schema.optionalKey(DiffSince),
+    until: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description:
+        "Where the comparison ends: a checkpoint id of the same thread, or `now` for the files as they are. Both sides then hold every recorded file, those git never committed included. Omitted, it is what a rewind would undo: a git repository is compared with the checkpoint's commit.",
+    }),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))).annotate({
       description: 'Bound of the returned patch in bytes; default 60000. The jj/git runner keeps at most 64 KiB of output.',
     }),

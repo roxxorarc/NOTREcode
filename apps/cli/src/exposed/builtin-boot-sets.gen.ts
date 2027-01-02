@@ -53,7 +53,7 @@ export const builtinBootSets: ReadonlyArray<BootSet> = [
   {"operation":"questions.list","builtins":["agent-loop","plugin-manager","runs"]},
   {"operation":"questions.pending","builtins":["agent-loop","plugin-manager","runs"]},
   {"operation":"reviews.list","builtins":["members","plugin-manager","reviews","runs"]},
-  {"operation":"reviews.threadDiff","builtins":["members","plugin-manager","reviews","runs","workspace"]},
+  {"operation":"reviews.threadDiff","builtins":["checkpoints","members","plugin-manager","reviews","runs","workspace"]},
   {"operation":"runs.kinds","builtins":["agent-loop","integration-queue","plans","plugin-manager","runs","watchtower","workstream"]},
   {"operation":"runs.list","builtins":["members","plugin-manager","runs"]},
   {"operation":"runs.storage","builtins":["artifacts","plugin-manager","runs"]},

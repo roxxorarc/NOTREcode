@@ -12,6 +12,8 @@ export interface BlobLineDiffInput {
   readonly change: 'added' | 'modified' | 'removed'
   readonly before: Uint8Array | null
   readonly after: Uint8Array | null
+  /** Unchanged lines kept around each change; 3 when left out. */
+  readonly context?: number | undefined
   readonly maxLines?: number | undefined
   readonly maxCells?: number | undefined
 }
@@ -200,6 +202,6 @@ export const blobLineDiff = (input: BlobLineDiffInput): BlobLineDiff => {
   if (ops.length === 0 && input.change === 'modified') return { section: '', truncated: false }
   const from = input.change === 'added' ? '--- /dev/null' : `--- a/${input.path}`
   const to = input.change === 'removed' ? '+++ /dev/null' : `+++ b/${input.path}`
-  const body = renderHunks(hunksOf(ops))
+  const body = renderHunks(hunksOf(ops, input.context))
   return { section: `${[...header, from, to, ...body].join('\n')}\n`, truncated: false }
 }

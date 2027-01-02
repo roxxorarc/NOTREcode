@@ -165,4 +165,106 @@ describe.concurrent('checkpoints.diff of a blob checkpoint', () => {
       ),
     20_000,
   )
+
+  it.live(
+    'with `until` it compares two recorded states, or the recorded one and the files now',
+    () =>
+      withScratch({}, scratch =>
+        Effect.gen(function* () {
+          yield* scratch.write('first.txt', 'one\n')
+          const start = yield* create(scratch.kernel, scratch.threadId)
+          yield* scratch.write('first.txt', 'two\n')
+          const end = yield* create(scratch.kernel, scratch.threadId)
+          yield* scratch.write('first.txt', 'three\n')
+          yield* scratch.write('later.txt', 'later\n')
+
+          const turn = yield* scratch.kernel.invoke(checkpointsDiff, { checkpointId: start.id, until: end.id })
+          assert.deepStrictEqual(turn.files, [{ path: 'first.txt', change: 'modified', additions: 1, deletions: 1 }])
+          assert.include(turn.patch, '-one\n+two\n')
+          assert.notInclude(turn.patch, 'three')
+
+          const now = yield* scratch.kernel.invoke(checkpointsDiff, { checkpointId: end.id, until: 'now' })
+          assert.deepStrictEqual(
+            now.files.map(file => file.path),
+            ['first.txt', 'later.txt'],
+          )
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'an `until` of another thread is not found, as an unknown one is: the thread asked for is the only one read',
+    () =>
+      withScratch({}, scratch =>
+        Effect.gen(function* () {
+          const start = yield* create(scratch.kernel, scratch.threadId)
+          const stranger = yield* createThread(scratch.kernel, 'someone else', scratch.root)
+          const theirs = yield* create(scratch.kernel, stranger.id)
+
+          for (const until of [theirs.id, 'no-such-checkpoint']) {
+            const refused = yield* Effect.flip(scratch.kernel.invoke(checkpointsDiff, { checkpointId: start.id, until }))
+            assert.strictEqual(refused._tag, 'CheckpointNotFound')
+          }
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'with `until` a change keeps six lines around it, so two changes close to each other leave no line out between them',
+    () =>
+      withScratch({}, scratch =>
+        Effect.gen(function* () {
+          const lines = (first: string, second: string) => [first, ...Array.from({ length: 8 }, (_, at) => `same ${String(at)}`), second, ''].join('\n')
+          yield* scratch.write('close.txt', lines('a', 'b'))
+          const start = yield* create(scratch.kernel, scratch.threadId)
+          yield* scratch.write('close.txt', lines('A', 'B'))
+
+          const hunks = (patch: string) => patch.split('\n').filter(line => line.startsWith('@@'))
+          const turn = yield* scratch.kernel.invoke(checkpointsDiff, { checkpointId: start.id, until: 'now' })
+          assert.deepStrictEqual(hunks(turn.patch), ['@@ -1,10 +1,10 @@'])
+          assert.include(turn.patch, ' same 4\n')
+          const plain = yield* scratch.kernel.invoke(checkpointsDiff, { checkpointId: start.id })
+          assert.lengthOf(hunks(plain.patch), 2)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a file the limits leave out of one side is not called removed while it is there, and the diff says it is partial',
+    () =>
+      withScratch({ blobs: { maxFiles: 4, maxFileBytes: 100 } }, scratch =>
+        Effect.gen(function* () {
+          yield* scratch.write('gone.txt', 'bye\n')
+          yield* scratch.write('log.txt', 'one\n')
+          yield* scratch.write('small.txt', 'same\n')
+          const start = yield* create(scratch.kernel, scratch.threadId)
+          yield* scratch.write('log.txt', 'x'.repeat(101))
+          yield* scratch.remove('gone.txt')
+
+          const diffTo = (checkpointId: string, until?: string) =>
+            scratch.kernel.invoke(checkpointsDiff, { checkpointId, ...(until === undefined ? {} : { until }) })
+          const gone = [{ path: 'gone.txt', change: 'removed', additions: 0, deletions: 1 }]
+          const partial = yield* create(scratch.kernel, scratch.threadId)
+          assert.isTrue(partial.truncated)
+          for (const until of ['now', undefined, partial.id]) {
+            const large = yield* diffTo(start.id, until)
+            assert.deepStrictEqual([large.files, large.patchTruncated], [gone, true])
+          }
+          assert.isTrue((yield* diffTo(partial.id, 'now')).patchTruncated)
+
+          // Four files that sort first fill the walk: it never reaches the untouched one.
+          yield* Effect.forEach(['a', 'b', 'c', 'd'], name => scratch.write(name, `${name}\n`))
+          const many = yield* diffTo(start.id, 'now')
+          assert.deepStrictEqual(
+            many.files.map(file => `${file.change} ${file.path}`),
+            ['added a', 'added b', 'added c', 'added d', 'removed gone.txt'],
+          )
+          assert.isTrue(many.patchTruncated)
+        }),
+      ),
+    20_000,
+  )
 })

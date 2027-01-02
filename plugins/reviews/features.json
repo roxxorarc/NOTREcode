@@ -221,6 +221,96 @@
       ]
     },
     {
+      "id": "turn-changes",
+      "title": "See what one turn changed",
+      "summary": "The bar over the Changes panel picks what it shows: All changes, Last answer, or one turn by its number and first words. The files, counts and diff are then those of that turn, read from the checkpoints taken when it and the next one started; the choice is in the address, so Back, a reload and a link open the same one. Comments land on the newest turn's lines, and are off for an older turn, which says why. A file too large to show is still listed and says its lines are left out. A turn with no checkpoint, or whose snapshot was too large or has been removed by git, says so (checkpoints are a plugin: turn it on under Settings, Plugins). `notre threads changes <thread> --turn last` prints the same.",
+      "surfaces": ["web", "cli", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["reviews-turn-changes", "reviews-turn-changes-phone"],
+          "screenshots": [
+            "plugins/reviews/artifacts/desktop-turn-changes-01-picker.webp",
+            "plugins/reviews/artifacts/phone-turn-changes-01-picker.webp",
+            "plugins/reviews/artifacts/desktop-turn-changes-02-turn.webp",
+            "plugins/reviews/artifacts/phone-turn-changes-02-turn.webp"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/reviews/artifacts/threads-changes-turn.txt"]
+        }
+      },
+      "operations": ["reviews.threadDiff", "checkpoints.diff"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/turn-changes.test.ts",
+          "test": "each turn shows its own files, counts and lines; one that changed nothing shows none; `last` is the newest answered one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/turn-changes.test.ts",
+          "test": "without checkpoints a turn says so instead of showing the whole thread’s changes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/turn-changes.test.ts",
+          "test": "a file whose lines are past the bound is still listed, and says its lines are left out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a turn too large to show whole never reads as one that changed nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "the picker offers All changes, Last answer and each turn; a choice reads its changes and goes in the address"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "an older turn is drawn from its hunks, takes no comment and no Viewed mark, and says why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "the newest turn takes comments on the lines it has now, and says a removed one takes none here"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/turn-changes.system.test.ts",
+          "test": "the picker draws a turn’s own files, keeps the choice in the address, and takes comments on the newest turn only"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/reviews/artifacts/desktop-turn-changes-01-picker.webp",
+          "phone": "plugins/reviews/artifacts/phone-turn-changes-01-picker.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/reviews/artifacts/desktop-turn-changes-02-turn.webp",
+          "phone": "plugins/reviews/artifacts/phone-turn-changes-02-turn.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/reviews/artifacts/desktop-turn-changes-03-no-checkpoint.webp",
+          "phone": "plugins/reviews/artifacts/phone-turn-changes-03-no-checkpoint.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/reviews/artifacts/desktop-turn-changes-04-last-answer.webp",
+          "phone": "plugins/reviews/artifacts/phone-turn-changes-04-last-answer.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/reviews/artifacts/threads-changes-turn.txt"
+        }
+      ]
+    },
+    {
       "id": "changed-images",
       "title": "See a changed image before and after in the review instead of a binary placeholder",
       "summary": "The Review panel draws a modified or renamed PNG, JPEG, WebP or GIF before and after with the size of each, side by side or stacked in a narrow pane, an added one as the thread workspace holds it and a deleted one as it was. The version before is read at the change set's base commit through fs.readImage, with that read's access rule, types and size limit; a side that cannot be read says why in its place, and any other binary keeps the binary note.",

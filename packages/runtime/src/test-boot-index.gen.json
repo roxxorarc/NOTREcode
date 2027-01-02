@@ -3325,7 +3325,7 @@
     "multiplayer.exposure": ["config.get","invites.list","members.me","orgs.rules.list","participants.resolve","shareLinks.list","threads.access","threads.get","tunnel.status","web.publicOrigin"],
     "multiplayer.status": ["config.get","invites.list","members.me","orgs.rules.list","participants.resolve","shareLinks.list","threads.access","threads.get","tunnel.status","web.publicOrigin"],
     "multiplayer.summary": ["config.get","invites.list","shareLinks.list","threads.access","web.publicOrigin"],
-    "reviews.threadDiff": ["workspaces.diff"],
+    "reviews.threadDiff": ["checkpoints.diff","checkpoints.list","workspaces.diff"],
     "sessions.enable": ["accounts.list","messages.list","threads.list"],
     "sessions.import": ["accounts.list","messages.list","threads.get","threads.import"],
     "sessions.importRecent": ["accounts.list","messages.list","threads.get","threads.import"],
