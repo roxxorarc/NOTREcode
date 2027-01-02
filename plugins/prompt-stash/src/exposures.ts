@@ -11,6 +11,6 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'View',
     operation: 'prompts.history',
-    reason: 'the message box offers a person what they wrote before: every thread of theirs at once is nothing an agent asks for',
+    reason: 'the composer offers a person what they wrote before: every thread of theirs at once is nothing an agent asks for',
   },
 ]

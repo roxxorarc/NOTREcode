@@ -1,5 +1,4 @@
-import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { callerIsPerson } from '@notrecode/kernel/invocation'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -41,14 +40,6 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
         contribute(promptsSave).impl({ name: 'sqlite', strength: 'default', run: input => library.save(input) }),
         contribute(promptsRemove).impl({ name: 'sqlite', strength: 'default', run: input => library.remove(input) }),
         contribute(promptsHistory).impl({ name: 'threads', strength: 'default', run: readHistory }),
-        // Everything a person wrote, at once: theirs to look through. An agent working for them reads a thread instead.
-        contribute(promptsHistory).admit({
-          name: 'person-only',
-          guard: () =>
-            Effect.map(callerIsPerson, person =>
-              person ? Verdict.allow : Verdict.deny('only a person reads their own prompt history: read one thread with messages.list instead'),
-            ),
-        }),
         // Its panel, commands and popover: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and the plugin never depends on the layout package.
         contributeEach({

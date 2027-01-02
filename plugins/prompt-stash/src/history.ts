@@ -1,6 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { type Message, messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { PersonGate } from '@notrecode/runtime-contracts/person-only'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Schema } from 'effect'
@@ -67,7 +68,9 @@ const gone = (error: { readonly _tag: string }): boolean => error._tag === 'Thre
 
 export const readHistory = Effect.fn('prompts history')(function* (input: typeof promptsHistory.input.Type) {
   const kernel = yield* Kernel
-  const caller = (yield* CurrentInvocation).participant
+  const invoker = (yield* CurrentInvocation).participant
+  // The owner's own agent in full access reads the prompts of the person it works for, never its own (it wrote none).
+  const caller = invoker.onBehalfOf !== undefined && (yield* PersonGate.decides) === 'full-access' ? invoker.onBehalfOf : invoker
   const limit = input.limit ?? historyPage
   const words = HistorySearch.words(input.search ?? '')
   const walk =

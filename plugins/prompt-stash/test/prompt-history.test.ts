@@ -1,10 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { personGateFullAccess, personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
@@ -24,7 +27,23 @@ const agentOf = (person: string): Invocation => ({
   correlationId: 'corr-agent',
 })
 
-const historyKernel = makeKernelWithBus([threadsPlugin, promptStashPlugin()])
+/** The approval plugin's answer to `approvals.fullAccessAgent`: the agents of `owner` in full access, or none when no owner is given. */
+const answersFullAccess = (owner: string | undefined) =>
+  definePlugin({
+    id: 'stand-in-approvals',
+    version: '1.0.0',
+    operations: [personGateFullAccess],
+    setup: Effect.succeed([
+      contribute(personGateFullAccess).impl({
+        name: 'fixed',
+        run: () =>
+          Effect.map(CurrentInvocation, ({ participant }) => owner !== undefined && participant.kind === 'agent' && participant.onBehalfOf?.id === owner),
+      }),
+    ]),
+  })
+
+const historyKernel = makeKernelWithBus([threadsPlugin, promptStashPlugin(), personOnlyPlugin, answersFullAccess(undefined)])
+const fullAccessKernel = makeKernelWithBus([threadsPlugin, promptStashPlugin(), personOnlyPlugin, answersFullAccess('alice')])
 
 const newThread = (kernel: KernelShape, title: string, who: Invocation = alice) =>
   kernel.invoke(threadsCreate, { title }).pipe(
@@ -199,6 +218,27 @@ describe('prompt history', () => {
 
       const refused = yield* Effect.flip(read(kernel, {}, agentOf('alice')))
 
+      assert.strictEqual(refused._tag, 'OperationDenied')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('reads the prompts of the owner’s own agent in full access, and tells nobody: a read is not a change', () =>
+    Effect.gen(function* () {
+      const kernel = yield* fullAccessKernel
+      yield* say(kernel, yield* newThread(kernel, 'Mine'), 'mine')
+
+      const page = yield* read(kernel, {}, agentOf('alice'))
+
+      assert.deepStrictEqual(texts(page), ['mine'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('still refuses an agent in full access that works for another person', () =>
+    Effect.gen(function* () {
+      const kernel = yield* fullAccessKernel
+      yield* say(kernel, yield* newThread(kernel, 'Bobs'), 'bobs', bob)
+
+      const refused = yield* Effect.flip(read(kernel, {}, agentOf('bob')))
       assert.strictEqual(refused._tag, 'OperationDenied')
     }).pipe(Effect.provide(database)),
   )

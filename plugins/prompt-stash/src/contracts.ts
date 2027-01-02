@@ -122,10 +122,10 @@ export const promptsRemove = defineOperation({
 /** Rows one page of the history holds at most, and by default. */
 const maxHistoryPage = 100
 export const historyPage = 30
-/** The longest prompt the history lists: what the message box takes back at once (`page.composer.type`). */
+/** The longest prompt the history lists: what the composer takes back at once (`page.composer.type`). */
 export const maxHistoryPromptLength = 100_000
 
-/** One message the caller wrote, as the message box takes it back: its text alone, whole. */
+/** One message the caller wrote, as the composer takes it back: its text alone, whole. */
 export const PastPrompt = Schema.Struct({
   /** The message's id. */
   id: Schema.String,
@@ -147,8 +147,13 @@ export const promptsHistory = defineOperation({
   id: 'prompts.history',
   kind: 'query',
   exposure: ['ui'],
+  // A read, so nothing is told. Full access opens it to the owner's agent too: it reads what the owner wrote, not another person's.
+  personOnly: {
+    step: 'open the prompt history in the composer, or read a thread with `messages.list`',
+    undo: 'nothing to undo: it only reads',
+  },
   description:
-    'The messages the caller wrote, across the threads of this installation `threads.list` names to them (archived ones included, side chats and temporary threads not), newest first and each text once per page. `search` keeps the prompts that hold every word of the query (case-insensitive). A page reads a bounded number of threads, so it can hold few prompts, or none, and still have a `next`: go on from there until it is null. Only for a person asking for themselves. Read-only.',
+    'The messages the caller wrote, across the threads of this installation `threads.list` names to them (archived ones included, side chats and temporary threads not), newest first and each text once per page. `search` keeps the prompts that hold every word of the query (case-insensitive). A page reads a bounded number of threads, so it can hold few prompts, or none, and still have a `next`: go on from there until it is null. Only for a person asking for themselves, or the owner’s own agent in full access. Read-only.',
   input: Schema.Struct({
     search: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxHistoryPage }))),
