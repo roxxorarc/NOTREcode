@@ -108,6 +108,7 @@ describe('presence agents setting: grouped, all or hidden, per person (M21)', ()
         agents: 'grouped',
         status: 'visible',
         showIdle: true,
+        seeOthers: true,
       })
 
       assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'all' }).pipe(withInvocation(bea)), {
@@ -115,12 +116,14 @@ describe('presence agents setting: grouped, all or hidden, per person (M21)', ()
         agents: 'all',
         status: 'visible',
         showIdle: true,
+        seeOthers: true,
       })
       assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bea)), {
         where: true,
         agents: 'all',
         status: 'visible',
         showIdle: true,
+        seeOthers: true,
       })
 
       // An older caller sends `where` alone: the agents choice it does not know about stays.
@@ -129,16 +132,18 @@ describe('presence agents setting: grouped, all or hidden, per person (M21)', ()
         agents: 'all',
         status: 'hide-where',
         showIdle: true,
+        seeOthers: true,
       })
       assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'hidden' }).pipe(withInvocation(bea)), {
         where: false,
         agents: 'hidden',
         status: 'hide-where',
         showIdle: true,
+        seeOthers: true,
       })
       assert.deepStrictEqual(
         yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(sam)),
-        { where: true, agents: 'grouped', status: 'visible', showIdle: true },
+        { where: true, agents: 'grouped', status: 'visible', showIdle: true, seeOthers: true },
         'sam keeps his own',
       )
     }).pipe(Effect.provide(database)),
@@ -228,12 +233,14 @@ describe('presence agents setting: grouped, all or hidden, per person (M21)', ()
         agents: 'grouped',
         status: 'hide-where',
         showIdle: true,
+        seeOthers: true,
       })
       assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'hidden' }).pipe(withInvocation(ann)), {
         where: false,
         agents: 'hidden',
         status: 'hide-where',
         showIdle: true,
+        seeOthers: true,
       })
     }).pipe(Effect.provide(database)),
   )

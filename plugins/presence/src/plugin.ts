@@ -1123,16 +1123,22 @@ const makePresence = (options: {
     })
 
   /**
-   * Somebody who hid leaves the shared panels they look at now, not at their next move there. Showing again needs no
-   * call: their next move or look reads the status. Without the shared-panels plugin there is nothing to tell.
+   * The caller's choices changed, so every shared panel they look at follows now: somebody who hid leaves the others'
+   * lists at once, not at their next move there, and somebody who changed See others hears the others, or stops hearing
+   * them. Without the shared-panels plugin there is nothing to tell.
    */
-  const hideInSharedPanels = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(sharedPanelsSeenChanged, {})).pipe(Effect.ignore)
+  const tellSharedPanels = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(sharedPanelsSeenChanged, {})).pipe(Effect.ignore)
 
   /**
-   * Sets the status or the idle choice (M75); a field left out keeps its value. Going Invisible or hiding where ends
-   * presenting, so showing again never brings a presentation back. Others see the switch to Invisible as a leave.
+   * Sets the status, the idle choice or See others (M75); a field left out keeps its value. Going Invisible or hiding
+   * where ends presenting, so showing again never brings a presentation back. Others see the switch to Invisible as a
+   * leave.
    */
-  const setStatus = (input: { readonly status?: PresenceStatus | undefined; readonly showIdle?: boolean | undefined }) =>
+  const setStatus = (input: {
+    readonly status?: PresenceStatus | undefined
+    readonly showIdle?: boolean | undefined
+    readonly seeOthers?: boolean | undefined
+  }) =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
       // Invisible is a person's choice (D176): an agent or a service working in a thread is always shown working there.
@@ -1142,31 +1148,32 @@ const makePresence = (options: {
           hint: 'An agent or a service stays shown where it works; `hide-where` hides where it is, never that it works.',
         })
       const id = presenceIdOf(participant)
-      yield* store.setStatus({ participant: id, status: input.status, showIdle: input.showIdle })
+      yield* store.setStatus({ participant: id, status: input.status, showIdle: input.showIdle, seeOthers: input.seeOthers })
       const stopped = input.status === 'invisible' || input.status === 'hide-where' ? yield* store.stopPresenting(id) : []
       yield* announceAll(id, stopped)
-      if (input.status === 'invisible' || input.status === 'hide-where') yield* hideInSharedPanels
+      if (input.status === 'invisible' || input.status === 'hide-where' || input.seeOthers !== undefined) yield* tellSharedPanels
 
       return yield* visibility()
     })
 
   /**
    * Whether the caller may be shown in a shared panel they look at, with their name: only a person who shows where they
-   * are, since a face on a board says where somebody is.
+   * are, since a face on a board says where somebody is. Whether they see the others is their own choice, whatever their
+   * status, and hides them from nobody.
    */
   const seen = () =>
     Effect.gen(function* () {
       const id = presenceIdOf((yield* CurrentInvocation).participant)
       const [prefs, invisible] = yield* Effect.all([store.prefsOf(id), store.invisibleAmong([id])])
       // Somebody from another installation stays Invisible under its unknown-installation key until heard from again.
-      if (prefs.status !== 'visible' || invisible.size > 0) return { seen: false, name: null }
+      if (prefs.status !== 'visible' || invisible.size > 0) return { seen: false, name: null, seesOthers: prefs.seeOthers }
       const profile = PresenceKey.profileIdOf(id)
       const names = yield* profilesOf(profile === undefined ? [] : [profile])
 
-      return { seen: true, name: names.get(profile ?? '') ?? null }
+      return { seen: true, name: names.get(profile ?? '') ?? null, seesOthers: prefs.seeOthers }
     }).pipe(
-      // A status that cannot be read may be a hidden one: nobody is shown then.
-      Effect.orElseSucceed(() => ({ seen: false, name: null })),
+      // A status that cannot be read may be a hidden one: nobody is shown then, and nobody else either.
+      Effect.orElseSucceed(() => ({ seen: false, name: null, seesOthers: false })),
     )
 
   /** The same rule for people named by another plugin (who wrote a value): each may be shown only when they show where they are. */
@@ -1196,7 +1203,7 @@ const makePresence = (options: {
       const stopped = where === false ? yield* store.stopPresenting(id) : []
       // Either choice changes every thread one is on: the rows, headers and "Here now" that show it re-read now.
       yield* announceAll(id, stopped)
-      if (where === false) yield* hideInSharedPanels
+      if (where === false) yield* tellSharedPanels
 
       return yield* visibility()
     })

@@ -147,6 +147,14 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // Whether a person sees who else is here in shared panels (verdict 2027-01-02, point 8): their own choice, beside
+    // who sees them. `see_others = 0` is "See others" off, which hides nobody, only the faces they see.
+    id: '012-presence-see-others',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE presence_prefs ADD COLUMN see_others INTEGER NOT NULL DEFAULT 1`),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -216,7 +224,9 @@ const typistsLimit = 500
 const decodeUntil = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ until: Schema.Number })))
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodePrefs = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ share_where: Schema.Number, agents: Schema.String, status: Schema.String, show_idle: Schema.Number })),
+  Schema.Array(
+    Schema.Struct({ share_where: Schema.Number, agents: Schema.String, status: Schema.String, show_idle: Schema.Number, see_others: Schema.Number }),
+  ),
 )
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -382,13 +392,13 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     )
 
   /**
-   * One participant's stored choices, the defaults when it has no row: shares where, agents grouped, Visible, shows idle.
-   * An unknown stored value reads as the default.
+   * One participant's stored choices, the defaults when it has no row: shares where, agents grouped, Visible, shows idle,
+   * sees the others. An unknown stored value reads as the default.
    */
   const prefsOf = (participant: string) =>
     run(
       Effect.map(
-        Effect.flatMap(sql`SELECT share_where, agents, status, show_idle FROM presence_prefs WHERE participant = ${participant}`, decodePrefs),
+        Effect.flatMap(sql`SELECT share_where, agents, status, show_idle, see_others FROM presence_prefs WHERE participant = ${participant}`, decodePrefs),
         rows => {
           const row = rows[0]
           const agents: AgentsChoice = row?.agents === 'all' || row?.agents === 'hidden' ? row.agents : 'grouped'
@@ -396,7 +406,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
           const shareWhere = row?.share_where !== 0
           const status: PresenceStatus = invisible ? 'invisible' : shareWhere ? 'visible' : 'hide-where'
 
-          return { status, where: shareWhere && !invisible, agents, showIdle: row?.show_idle !== 0 }
+          return { status, where: shareWhere && !invisible, agents, showIdle: row?.show_idle !== 0, seeOthers: row?.see_others !== 0 }
         },
       ),
     )
@@ -429,11 +439,17 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     )
 
   /**
-   * Stores a status (M75): `hide-where` is `share_where = 0` with the status visible, so the older switch and this choice
-   * stay one setting; `invisible` keeps `share_where` as it was, for the day the person shows again. Omitted fields keep
-   * their value.
+   * Stores a status (M75) or the See others choice; a field left out keeps its value. `hide-where` is `share_where = 0`
+   * with the status visible, so the older switch and this choice stay one setting; `invisible` keeps `share_where` as it
+   * was, for the day the person shows again. See others is its own column: it hides nobody, it decides what the person
+   * sees.
    */
-  const setStatus = (options: { readonly participant: string; readonly status: PresenceStatus | undefined; readonly showIdle: boolean | undefined }) =>
+  const setStatus = (options: {
+    readonly participant: string
+    readonly status: PresenceStatus | undefined
+    readonly showIdle: boolean | undefined
+    readonly seeOthers: boolean | undefined
+  }) =>
     run(
       sql.withTransaction(
         Effect.gen(function* () {
@@ -443,6 +459,8 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
             yield* sql`UPDATE presence_prefs SET status = 'visible', share_where = ${options.status === 'visible' ? 1 : 0} WHERE participant = ${options.participant}`
           if (options.showIdle !== undefined)
             yield* sql`UPDATE presence_prefs SET show_idle = ${options.showIdle ? 1 : 0} WHERE participant = ${options.participant}`
+          if (options.seeOthers !== undefined)
+            yield* sql`UPDATE presence_prefs SET see_others = ${options.seeOthers ? 1 : 0} WHERE participant = ${options.participant}`
         }),
       ),
     )

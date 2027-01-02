@@ -67,10 +67,14 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const read = (who: Invocation) => kernel.invoke(presenceVisibility, {}).pipe(withInvocation(who))
-      assert.deepStrictEqual(yield* read(bea), { where: true, agents: 'grouped', status: 'visible', showIdle: true })
+      assert.deepStrictEqual(yield* read(bea), { where: true, agents: 'grouped', status: 'visible', showIdle: true, seeOthers: true })
 
       const invisible = yield* kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(withInvocation(bea))
-      assert.deepStrictEqual(invisible, { where: false, agents: 'grouped', status: 'invisible', showIdle: true }, 'invisible shares no place either')
+      assert.deepStrictEqual(
+        invisible,
+        { where: false, agents: 'grouped', status: 'invisible', showIdle: true, seeOthers: true },
+        'invisible shares no place either',
+      )
       assert.deepStrictEqual(yield* read(bea), invisible, 'stored on the server: every tab, device and the CLI read it')
       assert.strictEqual((yield* read(sam)).status, 'visible', 'sam keeps his own')
 
@@ -82,17 +86,23 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
         agents: 'grouped',
         status: 'hide-where',
         showIdle: true,
+        seeOthers: true,
       })
       assert.strictEqual((yield* kernel.invoke(presenceSetVisibility, { where: true }).pipe(withInvocation(bea))).status, 'visible', 'the old switch')
       assert.strictEqual((yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(bea))).status, 'hide-where')
 
       const steady = yield* kernel.invoke(presenceSetStatus, { showIdle: false }).pipe(withInvocation(bea))
-      assert.deepStrictEqual(steady, { where: false, agents: 'grouped', status: 'hide-where', showIdle: false }, 'a field left out keeps its value')
+      assert.deepStrictEqual(
+        steady,
+        { where: false, agents: 'grouped', status: 'hide-where', showIdle: false, seeOthers: true },
+        'a field left out keeps its value',
+      )
       assert.deepStrictEqual(yield* kernel.invoke(presenceSetStatus, { status: 'visible' }).pipe(withInvocation(bea)), {
         where: true,
         agents: 'grouped',
         status: 'visible',
         showIdle: false,
+        seeOthers: true,
       })
     }).pipe(Effect.provide(database)),
   )
@@ -292,12 +302,14 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
         agents: 'hidden',
         status: 'hide-where',
         showIdle: true,
+        seeOthers: true,
       })
       assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(sam)), {
         where: true,
         agents: 'all',
         status: 'visible',
         showIdle: true,
+        seeOthers: true,
       })
     }).pipe(Effect.provide(database)),
   )
@@ -309,7 +321,7 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
         version: '1',
         operations: [sharedPanelsSeen],
         setup: Effect.succeed([
-          contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null }) }),
+          contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null, seesOthers: true }) }),
         ]),
       })
       const kernel = yield* makeKernelWithBus([panels, makePresencePlugin()])
@@ -330,7 +342,7 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
         version: '1',
         operations: [sharedPanelsSeen, sharedPanelsSeenOf],
         setup: Effect.succeed([
-          contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null }) }),
+          contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null, seesOthers: true }) }),
           contribute(sharedPanelsSeenOf).impl({
             name: 'nobody',
             strength: 'default',

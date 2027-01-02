@@ -49,7 +49,7 @@ import {
 import { entries as exposures } from './exposures.ts'
 import { Hearing } from './hear.ts'
 import type { SharedPanelsOptions } from './options.ts'
-import { type Looker, makeRooms } from './rooms.ts'
+import { cutPlace, type Looker, makeRooms } from './rooms.ts'
 import { mergeText } from './text.ts'
 import { makeSharedPanelStore, migrations, type SharedPanelStore } from './store.ts'
 
@@ -362,17 +362,19 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const owner = ownerOf(namedOf(input))
         return JSON.stringify([owner.scope, owner.owner, input.kind, input.id])
       }
-      /** The person who calls, and whether presence lets them be shown; a program is nobody here. */
+      /** The person who calls, whether presence lets them be shown, and whether they see the others; a program is nobody here. */
       const lookerOf = Effect.gen(function* () {
         if (!(yield* callerIsPerson)) return undefined
         const person = yield* personOf()
-        const seen = yield* invoke(sharedPanelsSeen, {}).pipe(Effect.orElseSucceed(() => ({ seen: false, name: null })))
+        // A presence answer that failed may be hiding somebody, and nobody sees the others then.
+        const seen = yield* invoke(sharedPanelsSeen, {}).pipe(Effect.orElseSucceed(() => ({ seen: false, name: null, seesOthers: false })))
 
         return {
           person: person.id,
           participant: presenceIdOf({ id: person.participant, installation: person.installation }),
           name: seen.name,
           seen: seen.seen,
+          seesOthers: seen.seesOthers,
         } satisfies Looker
       })
       const look = (input: typeof sharedPanelsLook.input.Type) =>
@@ -380,10 +382,15 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           Effect.gen(function* () {
             const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === input.kind)
             if (declared === undefined) return yield* unknownKind(input.kind)
-            return yield* rooms.join(roomOf(input), input.session, yield* lookerOf)
+            // A secret ballot carries nobody: who looks and where they are never reach anyone else.
+            return yield* rooms.join(roomOf(input), input.session, yield* lookerOf, declared.secret !== true)
           }).pipe(Effect.withSpan('shared-panels look')),
         )
       const show = Effect.fn('shared-panels show')(function* (input: typeof sharedPanelsShow.input.Type) {
+        const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === input.kind)
+        if (declared === undefined) return yield* unknownKind(input.kind)
+        // A secret ballot carries nobody, not even the place of somebody looking at it.
+        if (declared.secret === true) return { shown: false }
         const looker = yield* lookerOf
         if (looker === undefined) {
           return yield* new SharedPanelRefused({
@@ -393,13 +400,18 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           })
         }
 
-        return { shown: yield* rooms.show(roomOf(input), input.session, looker, input.at) }
+        return { shown: yield* rooms.show(roomOf(input), input.session, looker, cutPlace(declared.places, input.at)) }
       })
-      /** The caller hid: every view of theirs leaves the others' lists, if presence no longer lets them be shown. */
+      /**
+       * The caller's choices changed: every view of theirs follows the new one at once, and leaves the others' lists if
+       * presence no longer lets them be shown.
+       */
       const seenChanged = Effect.fn('shared-panels seen changed')(function* () {
         const looker = yield* lookerOf
+        if (looker === undefined) return { views: 0 }
+        yield* rooms.rechoose(looker)
 
-        return { views: looker === undefined ? 0 : yield* rooms.hide(looker) }
+        return { views: yield* rooms.hide(looker) }
       })
 
       // One permit per owner, so an owner that is slow in one thread holds no other. It is there for the purge alone: a
@@ -986,7 +998,12 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         contribute(sharedPanelsShow).impl({ name: 'rooms', strength: 'default', run: show }),
         // Only presence knows who chose to hide, so without it nobody is shown; it says that it answers, so a change
         // names its writer from the record instead of leaving every writer somebody.
-        contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null }) }),
+        // Without presence nobody is shown, and everybody sees the others: who hides is then unknown, not the other way.
+        contribute(sharedPanelsSeen).impl({
+          name: 'nobody',
+          strength: 'default',
+          run: () => Effect.succeed({ seen: false, name: null, seesOthers: true }),
+        }),
         contribute(sharedPanelsSeenOf).impl({
           name: 'nobody',
           strength: 'default',

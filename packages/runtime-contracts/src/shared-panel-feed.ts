@@ -246,7 +246,7 @@ export const sharedPanelsLook = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    "Be among the people who look at one shared panel, as one view named by `session`, and hear who else does: everyone (`People`) when somebody comes or goes, the watcher's own views too, and one view's place (`Moved`) when it moves. Somebody who hides where they are, or is invisible, hears the others and is shown to nobody; so is a program. Nothing is stored: a view leaves when its feed ends.",
+    "Be among the people who look at one shared panel, as one view named by `session`, and hear who else does: everyone (`People`) when somebody comes or goes, the watcher's own views too, and one view's place (`Moved`) when it moves, cut to the parts the kind declares safe to send (`places`). Somebody who turned See others off hears only their own views, and is still shown to everyone. Somebody who hides where they are, or is invisible, hears the others and is shown to nobody; so is a program. A kind whose answers are secret (`secret`) carries nobody. Nothing is stored: a view leaves when its feed ends.",
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, session: PanelSession }).check(oneOwner),
   output: SharedPanelsLookElement,
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),

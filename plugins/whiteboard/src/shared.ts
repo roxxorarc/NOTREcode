@@ -291,6 +291,8 @@ const boardPanel = (stored: (boardId: string) => Effect.Effect<StoredBoard | und
     writers: 'anyone',
     startsFrom: shapePrefix,
     whenThreadGoes: 'installation',
+    // A board draws its own marks from the place it is told, and the place is the board: it all goes as it came.
+    places: 'all',
     value: valueOf,
     limits: { keys: 20_000, valueBytes: 1_000_000, totalBytes: 8_000_000 },
     resolve: ({ thread, project, id }) =>

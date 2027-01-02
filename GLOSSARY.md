@@ -38,6 +38,9 @@ per concept](PRINCIPLES.md#one-word-per-concept).
 | The preset that sets every plugin for a calm phone app             | Zen mode                         | `simple mode`; one panel alone                             |
 | One panel shown alone, its layout kept behind it                   | Focus panel                      | zen (that is the preset); `focus mode`                     |
 | A panel whose content everyone in the thread changes               | shared panel                     | shared state, live panel, surface                          |
+| Who else is in the same thread or shared panel now                 | here                             | online (for a person)                                      |
+| A person's choice to see who else is here in shared panels         | See others                       | —                                                          |
+| A person's choice of who sees them and where                       | Who sees you                     | privacy mode                                               |
 | A look-only person's request to be let edit a thread               | ask to edit                      | request access, edit access                                |
 | The right to change a thread's shared panels, nothing else         | edit                             | write access, panel access                                 |
 | A place a person made in their thread list for threads             | thread folder                    | group (the list makes those), a project's folder           |

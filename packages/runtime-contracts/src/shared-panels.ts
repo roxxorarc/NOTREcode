@@ -42,6 +42,25 @@ const defaultLimits: PanelLimits = { keys: 1_000, valueBytes: 16_000, totalBytes
 /** `people`: only a person acting for themselves writes. `anyone`: agents and programs too. */
 const Writers = Schema.Literals(['people', 'anyone'])
 
+/** An item id, or the start of one: `row/` names every row, `option/b` exactly one option. */
+const ItemStart = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+
+/**
+ * Which parts of a view's place may reach the others who look at the same panel. `all` sends the place as it came; `items`
+ * sends an item starting with one of those prefixes with how far down it the person is, and drops any other item, the
+ * pointer and the selection; left out of a kind, only the part of the view somebody scrolls goes.
+ */
+export const PanelPlaces = Schema.Union([
+  Schema.Literal('all').annotate({ description: 'The place as the view told it, pointer and selection too.' }),
+  Schema.Struct({ items: Schema.Array(ItemStart).check(Schema.isMaxLength(100)) }).annotate({
+    description: 'Only the items whose id starts with one of `items` go, with how far down them the person is.',
+  }),
+]).annotate({
+  description:
+    'Which parts of a place reach the others: `all` (the place as it came, as a board sends it), or `{ items }` (only items whose id starts with one of those prefixes, with how far down them). Left out, only the part of the view somebody scrolls goes.',
+})
+export type PanelPlaces = typeof PanelPlaces.Type
+
 /**
  * How a kind's keys read to a person, in the one line a notice shows in the thread (`plugins/shared-panels/src/hear.ts`):
  * the words of each key, the keys nobody reads, and the key holding the labels somebody picked. A kind that declares none
@@ -84,6 +103,11 @@ const SharedPanelKind = Schema.Struct({
    * name either. False shows every person's values to everybody who reads the thread.
    */
   secret: Schema.Boolean,
+  /**
+   * Which parts of the place a person tells for this kind reach the others who look at the same panel (`PanelPlaces`).
+   * Left out, only the part of the view somebody scrolls goes: never the item, the pointer or the selection.
+   */
+  places: PanelPlaces,
   /** How this kind's keys read to a person; null when it declares nothing and reads them as they are stored. */
   reads: Schema.NullOr(PanelReading),
 })
@@ -206,16 +230,22 @@ export const sharedPanelsChangeAs = defineOperation({
 })
 
 /**
- * Whether the person who calls may be shown in the panels they look at, and by which name. The presence plugin answers
- * from their status: somebody who hides where they are, or is invisible, is shown nowhere. Without an answer nobody is
- * shown, because only presence knows who chose to hide.
+ * Whether the person who calls may be shown in the panels they look at, and by which name, and whether they see the
+ * others there. The presence plugin answers from their status: somebody who hides where they are, or is invisible, is
+ * shown nowhere. Without an answer nobody is shown, because only presence knows who chose to hide.
  */
 export const sharedPanelsSeen = defineOperation({
   id: 'sharedPanels.seen',
   kind: 'query',
-  description: 'Whether the person who calls may be shown in the shared panels they look at, and their name. Read-only.',
+  description: 'Whether the person who calls may be shown in the shared panels they look at, their name, and whether they see who else is there. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ seen: Schema.Boolean, name: Schema.NullOr(Schema.String) }),
+  output: Schema.Struct({
+    seen: Schema.Boolean,
+    name: Schema.NullOr(Schema.String),
+    seesOthers: Schema.Boolean.annotate({
+      description: 'False when the person turned See others off: they hear nobody else in shared panels. Hides nobody.',
+    }),
+  }),
 })
 
 /**
@@ -243,16 +273,16 @@ export const sharedPanelsSeenOf = defineOperation({
 })
 
 /**
- * The person who calls may no longer be shown: every panel they look at, in any view, stops showing them at once,
- * without waiting for their next move. Its only effect is to remove them from what others see; somebody who shows
- * themselves again comes back at their next move or look, which read the status anyway. Presence calls it on the server
- * when somebody hides; no page, guest or agent can.
+ * The choices of the person who calls changed: every view they look at follows at once. Somebody presence no longer lets
+ * be shown leaves every other person's list of who is there; somebody who turned See others off hears only their own
+ * views from then on, and one who turns it back on hears everybody again. It never shows anybody. Presence calls it on
+ * the server when a person's status or See others changes; no page, guest or agent can.
  */
 export const sharedPanelsSeenChanged = defineOperation({
   id: 'sharedPanels.seenChanged',
   kind: 'mutation',
   description:
-    'Asks again whether the person who calls may be shown and, when they may not, removes them from every shared panel they look at. It never shows anybody. Answers how many of their views it removed. Runs only when presence tells that the caller hid.',
+    'Has the person who calls ask again whether they may be shown and whether they see the others, and every view they look at follows now. It never shows anybody. Answers how many of their views it removed. Runs only when presence tells that the caller hid or changed See others.',
   input: Schema.Struct({}),
   output: Schema.Struct({ views: PanelCount }),
   error: SharedPanelFailure,
@@ -335,6 +365,12 @@ export const sharePanel = (options: {
    */
   readonly secret?: boolean
   /**
+   * Which parts of a view's place may reach the others who look at the same panel. `'all'`: the place as it came, as the
+   * board sends it. `{ items }`: an item id starting with one of those prefixes goes with its `offset`, and any other
+   * item, the pointer and the selection are dropped. Left out, only the part of the view somebody scrolls goes.
+   */
+  readonly places?: PanelPlaces
+  /**
    * How this kind's keys read to a person in the one line a notice shows in the thread: the words of each key, the keys
    * it keeps for itself, and the key holding the labels somebody picked ("Sam answered Canary"). A kind that declares
    * nothing reads its keys as they are stored, which is where a key of its own bookkeeping would show.
@@ -356,6 +392,7 @@ export const sharePanel = (options: {
     whenThreadGoes: options.whenThreadGoes ?? ('removed' as const),
     personal: options.personal === true,
     secret: options.secret === true,
+    places: options.places ?? { items: [] },
     reads: options.reads ?? null,
   }
   const resolve: Resolve = options.resolve ?? (input => Effect.succeed({ panel: input.id }))

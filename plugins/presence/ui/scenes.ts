@@ -85,7 +85,10 @@ const populated = [
       },
     },
   },
-  { operation: 'presence.visibility', reply: { ok: true as const, output: { where: true, agents: 'grouped', status: 'visible', showIdle: true } } },
+  {
+    operation: 'presence.visibility',
+    reply: { ok: true as const, output: { where: true, agents: 'grouped', status: 'visible', showIdle: true, seeOthers: true } },
+  },
 ]
 
 export default defineScenes({

@@ -28,6 +28,12 @@ One `exposeTools` declaration gives `watch`, `list` and `leave` as agent tools, 
 | `agent`   | An agent participant that heartbeats (with its `runId`), **and** every run of the thread in `running`, `waitingApproval` or `waiting`, read from `runs.list` at read time (`source: 'run'`, participant `run:<id>`, no write). A run that also heartbeats is listed once. |
 | `service` | Any other participant kind (bot, webhook, automation, …).                                                                                                                                                                                                                 |
 
+## See others
+
+A person's choice of whether they hear who else is in a shared panel is stored beside their status here, and turning it
+off hides nobody. What it does, and what of a place a shared panel sends, is in
+[the shared-panels README](../shared-panels/README.md#see-others).
+
 ## Privacy
 
 Presence follows the thread's read right without depending on the members plugin: every presence call first asks `threads.get` **as the caller**. The members guards, when loaded, refuse it on a private thread the caller cannot read, and presence answers `PresenceDenied` with a recovery hint (`notre threads share <thread> --with <you>`). Only a refusal denies: with no members plugin, no threads plugin, or a thread this installation does not hold (a peer's), presence is open like the thread itself. A refused heartbeat writes nothing.

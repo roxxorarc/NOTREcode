@@ -20,6 +20,16 @@ panel is still drawn and says that changes are not saved, and what was set stays
 5. While this plugin is off, a line says that changes are not saved. The owner of the server gets the button that turns it
    on; everybody else is told to ask the owner. What people change meanwhile is saved once it is on, if they keep it open.
 
+## See others
+
+See others is a person's own choice of whether they hear who else is in a shared panel, kept with their presence and set
+today with `notre presence status --no-see-others` (`notre presence status --see-others` turns it back on): a reader whose
+choice is off receives nobody but their own views, and is still shown to everybody else. Only the board draws faces
+today, from the places it is sent; every other view reads the same filtered feed, and the kind's `places` decides what of
+a person's place goes: left out, only the part of the view somebody scrolls, never the item, the pointer or the
+selection; `'all'` sends the place as it came, as the board declares. A kind that keeps a secret ballot
+(`secret: true`) carries nobody at all.
+
 ## Share a panel of your plugin
 
 [`test/counter`](test/counter) is a whole plugin, three files: a number everybody in a thread counts together. Copy the

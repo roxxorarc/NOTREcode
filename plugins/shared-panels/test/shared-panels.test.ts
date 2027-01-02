@@ -56,7 +56,7 @@ type Services = SqlClient.SqlClient | EventBus
 
 /** A plugin that shares one kind of panel, `board` unless the test says otherwise. */
 const owner = (options: Partial<Options> = {}, id = 'boards') =>
-  definePlugin({ id, version: '1', operations: [], setup: Effect.succeed(sharePanel({ kind: 'board', plugin: id, ...options })) })
+  definePlugin({ id, version: '1', operations: [], setup: Effect.succeed(sharePanel({ kind: 'board', plugin: id, places: 'all', ...options })) })
 
 const start = (plugins: ReadonlyArray<Plugin<Services>> = [owner()], bus?: EventBusShape) =>
   Effect.gen(function* () {
@@ -1250,7 +1250,7 @@ describe('who looks at a panel', () => {
               const { participant } = yield* CurrentInvocation
               const seen = !(yield* Ref.get(hidden)).has(participant.id)
 
-              return { seen, name: seen ? (names.get(participant.id) ?? null) : null }
+              return { seen, name: seen ? (names.get(participant.id) ?? null) : null, seesOthers: true }
             }),
         }),
       ]),

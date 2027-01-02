@@ -36995,7 +36995,8 @@
                 "where": true,
                 "agents": "grouped",
                 "status": "visible",
-                "showIdle": true
+                "showIdle": true,
+                "seeOthers": true
               }
             }
           }
@@ -37161,7 +37162,8 @@
                 "where": true,
                 "agents": "grouped",
                 "status": "visible",
-                "showIdle": true
+                "showIdle": true,
+                "seeOthers": true
               }
             }
           }

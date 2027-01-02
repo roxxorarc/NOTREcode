@@ -42,12 +42,17 @@ const ShowIdle = Schema.Boolean.annotate({
   description: 'False keeps the caller present for others but never faded nor "away N min" while it is idle; true (the default) shows idle as before.',
 })
 
+const SeeOthers = Schema.Boolean.annotate({
+  description: 'Shows who else is here and where they are in shared panels; false hides them from you, never you from them.',
+})
+
 const Visibility = Schema.Struct({
   /** Whether others see where the caller is: false while `hide-where` or `invisible`. */
   where: WhereShared,
   agents: AgentsChoice,
   status: PresenceStatus,
   showIdle: ShowIdle,
+  seeOthers: SeeOthers,
 })
 export type Visibility = typeof Visibility.Type
 const VisibilityInput = Schema.Struct({ where: Schema.optionalKey(WhereShared), agents: Schema.optionalKey(AgentsChoice) })
@@ -78,8 +83,8 @@ export const presenceSetStatus = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Set who sees the caller: `visible`, `hide-where` (seen watching, never where) or `invisible` (no avatar, reading mark, typing flag, Here now entry or follow anywhere, for anyone else, including other installations; the caller still sees everyone). `showIdle: false` keeps the caller present but never idle for others. A field left out keeps its value; stored per participant on the server, so it holds across tabs, devices and terminals. Runs only when the person asked.',
-  input: Schema.Struct({ status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(ShowIdle) }),
+    'Set who sees the caller: `visible`, `hide-where` (seen watching, never where) or `invisible` (no avatar, reading mark, typing flag, Here now entry or follow anywhere, for anyone else, including other installations; the caller still sees everyone). `showIdle: false` keeps the caller present but never idle for others. `seeOthers: false` stops showing the caller who else is here in shared panels, and hides nobody. A field left out keeps its value; stored per participant on the server, so it holds across tabs, devices and terminals. Runs only when the person asked.',
+  input: Schema.Struct({ status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(ShowIdle), seeOthers: Schema.optionalKey(Schema.Boolean) }),
   output: Visibility,
   error: PresenceError,
 })
