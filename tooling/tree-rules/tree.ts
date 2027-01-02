@@ -15,6 +15,7 @@ import {
   pluginIds,
   systemBoots,
 } from './rules/composition.ts'
+import { builtinTags } from './rules/builtin-tags.ts'
 import { copy } from './rules/copy.ts'
 import { followedWatches } from './rules/followed-watches.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
@@ -53,6 +54,7 @@ const rules: ReadonlyArray<TreeRule> = [
   packageLiterals,
   pluginIds,
   builtinIds,
+  builtinTags,
   systemBoots,
   errorHints,
   handEdits,

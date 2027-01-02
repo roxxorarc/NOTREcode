@@ -68,7 +68,7 @@ export const processesSupervisorBuiltin = {
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
   config: ProcessesSupervisorConfig,
-  manifest: { area: 'advanced' as const, tags: ['observability'] as const },
+  manifest: { area: 'advanced' as const, tags: ['observability'] as const satisfies ReadonlyArray<PluginTag> },
   load: async (config: ProcessesSupervisorConfig) => {
     const { supervisorEntryPlugin } = await import('./builtin-plugins.ts')
     return [supervisorEntryPlugin(config)]

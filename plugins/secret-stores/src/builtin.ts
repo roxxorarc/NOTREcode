@@ -40,6 +40,10 @@ export const secretsBuiltin = {
   description: 'List the secret references the settings and plugins use and whether each is set; values never leave the server.',
   enabledByDefault: true,
   config: Schema.Struct({}),
-  manifest: { tags: ['security'] as const, area: 'data' as const, capabilities: { operations: ['secrets.list'], permissions: ['fs'] as const } },
+  manifest: {
+    tags: ['security'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'data' as const,
+    capabilities: { operations: ['secrets.list'], permissions: ['fs'] as const },
+  },
   load: async () => [(await import('./secrets-catalog.ts')).secretsPlugin],
 }

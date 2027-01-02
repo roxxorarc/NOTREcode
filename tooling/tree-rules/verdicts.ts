@@ -6,6 +6,7 @@ import { AllowedCrossing, PluginImports } from '../plugin-boundaries/imports.ts'
 import { PluginWorkspace } from '../plugin-boundaries/workspace.ts'
 import type { TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
+import { builtinTags, pin } from './rules/builtin-tags.ts'
 import { clickable } from './rules/clickable.ts'
 import { copy } from './rules/copy.ts'
 import { followedWatches, silentWatches, undecidedWatches } from './rules/followed-watches.ts'
@@ -97,6 +98,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [personGuards, 500],
   [setupLoops, 500],
   [urlState, 200],
+  [builtinTags, 150],
   [clickable, 200],
   [conflictMarkers, 300],
   [copy, 1000],
@@ -294,6 +296,11 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     clickable,
     'every clickable row or card is a link, a native control or a dismiss backdrop',
     'use Link.on from @notrecode/web-plugin/link, or a native button',
+  ),
+  lineVerdict(
+    builtinTags,
+    'every built-in entry pins its manifest tags to the closed PluginTag list',
+    `write ${pin} after the tags, or take the manifest from commandBuiltin`,
   ),
   lineVerdict(
     scrollWrites,
