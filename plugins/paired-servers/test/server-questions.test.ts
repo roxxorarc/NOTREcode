@@ -21,7 +21,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabaseFile } from '@notrecode/storage-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsReject } from '@notrecode/runs/contracts'
-import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
+import { notifyPublish, type NotificationEvent } from '@notrecode/runtime-contracts/notifications'
+import { personGateFullAccess, personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { approvalsGetMode, approvalsSetMode } from '@notrecode/tools-core/contracts'
@@ -168,8 +169,15 @@ const workOn = (reached: Array<readonly [string, unknown]>) => {
         run: input => seen(approvalsGetMode.id, input, { mode: 'auto-edit' as const, source: 'thread' as const }),
       }),
       contribute(approvalsSetMode).impl({ name: 'b', run: input => seen(approvalsSetMode.id, input, input) }),
-      contribute(agentInterrupt).impl({ name: 'b', run: () => Effect.die('stopped on B') }),
-      contribute(runsReject).impl({ name: 'b', run: () => Effect.die('rejected on B') }),
+      contribute(agentInterrupt).impl({
+        name: 'b',
+        run: input => seen(agentInterrupt.id, input, { runId: input.runId, state: 'cancelled' as const }),
+      }),
+      // Recorded, then failed: the rejection itself is not what these tests are about.
+      contribute(runsReject).impl({
+        name: 'b',
+        run: input => seen(runsReject.id, input, undefined).pipe(Effect.andThen(Effect.die('rejected on B'))),
+      }),
     ]),
   })
 }
@@ -200,20 +208,60 @@ const kernelOn = (name: string, plugins: Parameters<typeof makeKernelWithBus>[0]
     return yield* makeKernelWithBus([threadsPlugin, personOnlyPlugin, ...plugins]).pipe(Effect.provideContext(database))
   })
 
-const paired = Effect.gen(function* () {
-  const reached: Array<readonly [string, unknown]> = []
-  const b = yield* kernelOn('b', [workOn(reached)])
-  const server = yield* serve({ expose: operations.map(operation => operation.id) }).pipe(
-    Effect.provideService(Kernel, b),
-    Effect.provide(layerStaticTokens(new Map([[token, { participant: owner.participant, scope: {}, owner: true }]]))),
-  )
-  const a = yield* kernelOn('a', [
-    workOfA,
-    pairedServersPlugin({ servers: [{ name: 'b', url: server.url, token: alias }], resolveSecret: () => Effect.succeed(token) }),
-  ])
+const pairedWith = (extra: Parameters<typeof makeKernelWithBus>[0] = [], onB: Parameters<typeof makeKernelWithBus>[0] = []) =>
+  Effect.gen(function* () {
+    const reached: Array<readonly [string, unknown]> = []
+    const b = yield* kernelOn('b', [workOn(reached), ...onB])
+    const server = yield* serve({ expose: operations.map(operation => operation.id) }).pipe(
+      Effect.provideService(Kernel, b),
+      Effect.provide(layerStaticTokens(new Map([[token, { participant: owner.participant, scope: {}, owner: true }]]))),
+    )
+    const a = yield* kernelOn('a', [
+      workOfA,
+      ...extra,
+      pairedServersPlugin({ servers: [{ name: 'b', url: server.url, token: alias }], resolveSecret: () => Effect.succeed(token) }),
+    ])
 
-  return { a, reached }
-})
+    return { a, reached }
+  })
+
+const paired = pairedWith()
+
+/** B's approval answer: its own thread is in full access for the agents of `ownerId`, as B's approval mode would say. */
+const fullAccessOnB = (ownerId: string) =>
+  definePlugin({
+    id: 'stand-in-owner-b',
+    version: '1.0.0',
+    operations: [personGateFullAccess],
+    setup: Effect.succeed([
+      contribute(personGateFullAccess).impl({
+        name: 'fixed',
+        run: () => Effect.map(CurrentInvocation, ({ participant }) => participant.kind === 'agent' && participant.onBehalfOf?.id === ownerId),
+      }),
+    ]),
+  })
+
+/** The approval plugin's answer and the notices kept: the agents of `ownerId` in full access, and no others. */
+const fullAccessFor = (ownerId: string, notices: Array<NotificationEvent>) =>
+  definePlugin({
+    id: 'stand-in-owner',
+    version: '1.0.0',
+    operations: [personGateFullAccess, notifyPublish],
+    setup: Effect.succeed([
+      contribute(personGateFullAccess).impl({
+        name: 'fixed',
+        run: () => Effect.map(CurrentInvocation, ({ participant }) => participant.kind === 'agent' && participant.onBehalfOf?.id === ownerId),
+      }),
+      contribute(notifyPublish).impl({
+        name: 'keep',
+        run: event =>
+          Effect.sync(() => {
+            notices.push(event)
+            return { _tag: 'Accepted' as const }
+          }),
+      }),
+    ]),
+  })
 
 describe("a question in a paired server's thread", () => {
   it.live('is read here under ids that lead back to that server', () =>
@@ -352,6 +400,52 @@ describe("a decision in a paired server's thread that no person makes", () => {
         'only a person may stop a turn in a thread on b',
         "Ask a person to stop a turn from that thread's page.",
       ])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe("a decision in a paired server's thread that the owner's own agent in full access takes", () => {
+  it.live('stops the turn and tells the owner once; answers and another person’s agent stay refused', () =>
+    Effect.gen(function* () {
+      const notices: Array<NotificationEvent> = []
+      const { a, reached } = yield* pairedWith([fullAccessFor(owner.participant.id, notices)])
+      const other: Invocation = { ...agent, participant: { ...agent.participant, onBehalfOf: human('bob').participant } }
+
+      yield* a.invoke(agentInterrupt, { runId: 'server:b/run_1' }).pipe(withInvocation(agent))
+      assert.deepStrictEqual(
+        reached.map(([operation]) => operation),
+        [agentInterrupt.id],
+        'the stop reached B',
+      )
+      assert.lengthOf(notices, 1)
+      assert.include(notices[0]?.body ?? '', 'stop the turn from its thread’s page')
+
+      const refused = yield* Effect.all([
+        refusal(a.invoke(questionsAnswer, { id: 'server:b/question-one', selected: ['SQLite'] })),
+        refusal(a.invoke(questionsAnswerMany, { answers: [{ id: 'server:b/question-one', selected: ['SQLite'] }] })),
+      ]).pipe(withInvocation(agent))
+      assert.deepStrictEqual(refused, ['paired-servers', 'paired-servers'], 'an answer stays a person’s')
+      assert.deepStrictEqual(
+        yield* refusal(a.invoke(agentInterrupt, { runId: 'server:b/run_1' })).pipe(withInvocation(other)),
+        'paired-servers',
+        'another person’s agent',
+      )
+      assert.lengthOf(reached, 1, 'a refused call reaches nothing')
+      assert.lengthOf(notices, 1, 'a refused call tells nobody')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('sends a rejection for the owner’s own agent in full access, and tells nobody when B fails it', () =>
+    Effect.gen(function* () {
+      const notices: Array<NotificationEvent> = []
+      // B's thread is in full access too, so B's own person check lets the rejection through; B records it, then fails it.
+      const { a, reached } = yield* pairedWith([fullAccessFor(owner.participant.id, notices)], [fullAccessOnB(owner.participant.id)])
+      yield* Effect.exit(a.invoke(runsReject, { runId: 'server:b/run_1' }).pipe(withInvocation(agent)))
+      assert.deepStrictEqual(
+        reached.map(([operation]) => operation),
+        [runsReject.id],
+      )
+      assert.lengthOf(notices, 0)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

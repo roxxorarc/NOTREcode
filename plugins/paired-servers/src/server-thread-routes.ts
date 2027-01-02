@@ -18,9 +18,10 @@ import {
 import { hostWhere } from '@notrecode/host-open/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, StreamStopped } from '@notrecode/kernel/errors'
-import { callerIsPerson, callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { MembersFailure, threadsAccess } from '@notrecode/members/contracts'
+import { PersonGate, type PersonGateStep } from '@notrecode/runtime-contracts/person-only'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { usageThreadRoutes } from '@notrecode/usage/contracts'
 import { presenceList, PresenceStorageFailure } from '@notrecode/presence/contracts'
@@ -198,22 +199,27 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     )
   }
 
-  /** For what a person decides in that thread and no mark on the operation says so: refused here, before the call leaves. */
+  /**
+   * For what a person decides in that thread and no mark on the operation says so: refused here, before the call leaves.
+   * The owner's own agent in full access may take a step that has a `step` (`PersonGate`), and the owner is told of it once
+   * the server took it; a decision with none stays a person's, since what it answers is another person's to settle.
+   */
   const byPerson =
-    <I, O, E>(operation: string, act: string, there: (server: WebServer, input: I) => Effect.Effect<O, E | InvokeError>) =>
+    <I, O, E>(operation: string, act: string, there: (server: WebServer, input: I) => Effect.Effect<O, E | InvokeError>, step?: PersonGateStep) =>
     (server: WebServer, input: I): Effect.Effect<O, E | InvokeError> =>
-      Effect.flatMap(callerIsPerson, person =>
-        person
-          ? there(server, input)
-          : Effect.fail(
-              new OperationDenied({
-                operationId: operation,
-                reason: `only a person may ${act} in a thread on ${server.name}`,
-                by: 'paired-servers',
-                hint: `Ask a person to ${act} from that thread's page.`,
-              }),
-            ),
-      )
+      Effect.flatMap(PersonGate.decides, answer => {
+        if (answer === 'person') return there(server, input)
+        if (answer === 'full-access' && step !== undefined) return there(server, input).pipe(Effect.tap(() => PersonGate.tell(step)))
+
+        return Effect.fail(
+          new OperationDenied({
+            operationId: operation,
+            reason: `only a person may ${act} in a thread on ${server.name}${answer === 'full-access' ? ', also in full access' : ''}`,
+            by: 'paired-servers',
+            hint: `Ask a person to ${act} from that thread's page.`,
+          }),
+        )
+      })
 
   /** `write`: the call may have run when the link drops mid-way, so it is never sent twice; the person sees and retries. */
   const forward =
@@ -380,7 +386,11 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
   const sendThere = forward(messagesSend, threadFailure, 'write')
   const runThere = forward(agentRun, agentFailure, 'write')
   const steerThere = forward(agentSteer, agentFailure, 'write')
-  const interruptThere = byPerson(agentInterrupt.id, 'stop a turn', forward(agentInterrupt, agentFailure, 'write'))
+  const interruptThere = byPerson(agentInterrupt.id, 'stop a turn', forward(agentInterrupt, agentFailure, 'write'), {
+    operation: agentInterrupt.id,
+    step: 'stop the turn from its thread’s page',
+    undo: 'send the next message: the agent answers it in a new turn',
+  })
   const contextThere = forward(agentContext, agentFailure)
   const modeThere = forward(agentMode, agentFailure, 'write')
   const planThere = forward(agentPlanApprove, agentFailure, 'write')
@@ -404,7 +414,11 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
         turnRanges: route.turnRanges,
       })),
     }))
-  const rejectThere = byPerson(runsReject.id, 'reject a run', forward(runsReject, runFailure(runsReject.id), 'write'))
+  const rejectThere = byPerson(runsReject.id, 'reject a run', forward(runsReject, runFailure(runsReject.id), 'write'), {
+    operation: runsReject.id,
+    step: 'reject the run from its thread’s page',
+    undo: 'ask the agent to run the step again',
+  })
 
   const questionFailure: Fallback<QuestionStorageFailure> = failure => new QuestionStorageFailure(failure)
   const questionThere = forward(questionsGet, questionFailure, 'read', questionKeys)
