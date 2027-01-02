@@ -253,6 +253,10 @@ A plugin that declares a panel does not depend on this one: without it, the decl
 | Operation               | Kind         | What                                                                                                                                                                                                    |
 | ----------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sharedPanels.get`      | query        | Every key and value set in a thread, a project or the installation, by kind and panel. Agents read it.                                                                                                  |
+| `sharedPanels.history`  | query        | The writes to one panel, newest first, each with the sequence of its last change and the keys it changed. With `values`, what every key held before and after it, and the write an undo took back.      |
+| `sharedPanels.valuesAt` | query        | One panel as it was right after a write: each key with the value it had then, keys it did not hold left out. Agents read it.                                                                            |
+| `sharedPanels.restore`  | mutation     | Puts a panel back to how it was after a write, every key or only the ones in `keys`, in one new write. Only a person with edit rights.                                                                  |
+| `sharedPanels.undo`     | mutation     | Takes back one of your own changes by revision. Undoing an undo puts the change back.                                                                                                                   |
 | `sharedPanels.kinds`    | query        | Which kinds of panels are shared, by which plugin, who may write, and the limits.                                                                                                                       |
 | `sharedPanels.watch`    | subscription | One panel: every value, then each change. Only an open panel uses it.                                                                                                                                   |
 | `sharedPanels.set`      | mutation     | Sets or removes keys of one panel. An open view and a built-in plugin's server code use it.                                                                                                             |
@@ -280,8 +284,9 @@ are data: a ticked box is never an approval or an answer to an agent.
 
 ## Tests
 
-`test/shared-panels.test.ts` (storage, order, limits, who may write), `test/open-shared-panel.test.ts` (the browser side
-against a real server: lost answers, lost connections, notices), `test/counter.test.ts` (a plugin that knows only the
-contract), `test/counter-isolated.test.ts` (the same plugin as an installed one, on its own),
+`test/shared-panels.test.ts` (storage, order, limits, who may write), `test/page-history.test.ts` (the values of each
+write, a panel as it was at a write, a restore of some keys, an undo and its redo), `test/open-shared-panel.test.ts` (the
+browser side against a real server: lost answers, lost connections, notices), `test/counter.test.ts` (a plugin that knows
+only the contract), `test/counter-isolated.test.ts` (the same plugin as an installed one, on its own),
 `test/counter.system.test.ts` (built, installed and open in two signed-in browsers) and
 `apps/web/test/shared-page.system.test.ts` (a page an agent wrote, in two signed-in browsers).

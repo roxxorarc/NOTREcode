@@ -32,7 +32,7 @@ import {
 import { presenceIdOf } from '@notrecode/runtime-contracts/presence-key'
 import { followThreadPurge, isThreadNotFound } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Effect, Equal, Layer, Option, Record, RcMap, Schema, Semaphore, Stream } from 'effect'
+import { Array, Clock, Context, Effect, Equal, Layer, Option, Order, Record, RcMap, Schema, Semaphore, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
@@ -45,6 +45,7 @@ import {
   sharedPanelsRestore,
   sharedPanelsRevertRun,
   sharedPanelsUndo,
+  sharedPanelsValuesAt,
 } from './contracts.ts'
 import { entries as exposures } from './exposures.ts'
 import { Hearing } from './hear.ts'
@@ -453,6 +454,20 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       })
       yield* purge.resume
 
+      /** Which keys reach the caller when `hidden`: only their own `person/` keys and the keys of nobody. */
+      const shownWhen = Effect.fn('shared-panels shown when')(function* (hidden: boolean) {
+        const you = hidden && (yield* callerIsPerson) ? `person/${(yield* personOf()).id}/` : undefined
+
+        return (key: string) => !hidden || !key.startsWith('person/') || (you !== undefined && key.startsWith(you))
+      })
+
+      /** Which keys of one kind reach the caller: every key, or of a secret kind for one who may only read, their own. */
+      const shownKeys = Effect.fn('shared-panels shown keys')(function* (owner: PanelOwner, kind: string) {
+        const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === kind)
+
+        return yield* shownWhen(declared?.secret === true && !(yield* seesEveryone(owner)))
+      })
+
       const get = Effect.fn('shared-panels get')(function* (input: typeof sharedPanelsGet.input.Type) {
         const declared = yield* invoke(sharedPanelsKinds, {})
         const kinds = new Set(declared.map(each => each.kind))
@@ -460,7 +475,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const panels = yield* store.panels({ ...ownerOf(input), kind: input.kind, panel: input.panel })
         // A secret kind keeps the values of other people from a caller who may only read; then the names of others are left out too.
         const hidden = panels.some(each => secret.has(each.kind)) && !(yield* seesEveryone(ownerOf(input)))
-        const you = (yield* callerIsPerson) ? `person/${(yield* personOf()).id}/` : undefined
+        const keyShown = yield* shownWhen(hidden)
         const people = yield* store.people(ownerOf(input))
         // Who hides is not named behind their own values, to anybody but themselves: their keys stay, without whose they are.
         const caller = (yield* CurrentInvocation).participant
@@ -475,10 +490,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           panels: panels.map(each => ({
             ...each,
             owner: kinds.has(each.kind) ? ('on' as const) : ('off' as const),
-            values:
-              hidden && secret.has(each.kind)
-                ? Record.filter(each.values, (_value, key) => !key.startsWith('person/') || (you !== undefined && key.startsWith(you)))
-                : each.values,
+            values: hidden && secret.has(each.kind) ? Record.filter(each.values, (_value, key) => keyShown(key)) : each.values,
           })),
           people: people.filter(each => shown.has(each)).map(({ person, participant, installation }) => ({ person, participant, installation })),
         }
@@ -804,7 +816,66 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
 
       const history = Effect.fn('shared-panels list history')(function* (input: typeof sharedPanelsHistory.input.Type) {
         if (input.thread !== undefined) yield* requireThread(input.thread)
-        return yield* store.history({ ...input, ...ownerOf(namedOf(input)) })
+        const owner = ownerOf(namedOf(input))
+        // Without its kind nothing says whether its values are secret, so they are not given.
+        if (input.values === true && (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === input.kind) === undefined)
+          return yield* unknownKind(input.kind)
+        const listed: typeof sharedPanelsHistory.output.Type = yield* store.history({ ...input, ...owner })
+        const shown = yield* shownKeys(owner, input.kind)
+
+        return {
+          ...listed,
+          changes: listed.changes.flatMap(change => {
+            const keys = change.keys.filter(shown)
+            if (keys.length === 0) return []
+
+            return [{ ...change, keys, ...(change.values === undefined ? {} : { values: change.values.filter(each => shown(each.key)) }) }]
+          }),
+        }
+      })
+
+      /**
+       * The log after a write, for the restore and the read of an older page: absent when the seq is above the panel or
+       * is not the last revision of a write.
+       */
+      const afterWrite = Effect.fn('shared-panels after write')(function* (
+        at: PanelOwner & { readonly kind: string; readonly panel: string },
+        seq: number,
+        fixed?: number,
+      ) {
+        yield* store.reach(at, { seq })
+        const head = fixed ?? (yield* store.newest(at))
+        const rows = yield* store.changes({ ...at, after: seq, through: head })
+        const boundary = seq === 0 || (yield* store.history({ ...at, before: seq + 1, limit: 1 })).changes[0]?.seq === seq
+
+        return seq > head || rows.length !== head - seq || !boundary ? undefined : { head, rows }
+      })
+
+      /** What the panel held right after a write: what it holds now, each change since walked back to its inverse. */
+      const valuesAt = Effect.fn('shared-panels values at')(function* (input: typeof sharedPanelsValuesAt.input.Type) {
+        const { kind, panel, seq } = input
+        if (input.thread !== undefined) yield* requireThread(input.thread)
+        if ((yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === kind) === undefined) return yield* unknownKind(kind)
+        const at = { ...ownerOf(namedOf(input)), kind, panel }
+        // The page as read once, and the log walked back from its newest revision: a write after this read is not in either.
+        const current = yield* store.entries({ ...at, after: 0 })
+        const shown = yield* shownKeys(at, kind)
+        const after = yield* afterWrite(
+          at,
+          seq,
+          current.reduce((newest, each) => Math.max(newest, each.revision), 0),
+        )
+        if (after === undefined) return yield* unknownPanel('This sequence is unavailable.', 'Choose a sequence from sharedPanels.history.')
+        const held = new Map<string, Schema.Json>()
+        for (const { key, value } of current) if (value !== undefined) held.set(key, value)
+        for (const { key, before } of [...after.rows].reverse()) {
+          if (before === undefined) held.delete(key)
+          else held.set(key, before)
+        }
+
+        const entries: Array<{ key: string; value: Schema.Json }> = [...held].filter(([key]) => shown(key)).map(([key, value]) => ({ key, value }))
+
+        return { seq, entries: Array.sortWith(entries, each => each.key, Order.String) }
       })
 
       const compact = Effect.fn('shared-panels compact')(function* (input: typeof sharedPanelsCompact.input.Type) {
@@ -839,11 +910,9 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === kind)
         if (!declared) return yield* unknownKind(kind)
         const at = { ...ownerOf(namedOf(input)), kind, panel }
-        yield* store.reach(at, { seq })
-        const head = yield* store.newest(at)
-        const rows = yield* store.changes({ ...at, after: seq, through: head })
-        if (seq > head || rows.length !== head - seq || (seq > 0 && (yield* store.history({ ...at, before: seq + 1, limit: 1 })).changes[0]?.seq !== seq))
-          return yield* unknownPanel('This sequence is unavailable.', 'Choose a sequence from sharedPanels.history.')
+        const after = yield* afterWrite(at, seq)
+        if (after === undefined) return yield* unknownPanel('This sequence is unavailable.', 'Choose a sequence from sharedPanels.history.')
+        const { head, rows } = after
         if (rows.some(row => row.hasText))
           return yield* new SharedPanelRefused({
             reason: 'bad-value',
@@ -856,7 +925,8 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           const from = inverses.get(key)?.from ?? revision
           inverses.set(key, { key, from, ...(before === undefined ? {} : { value: before }) })
         }
-        const requested = [...inverses.values()]
+        // Only the keys named go back; every other key stays as it is now.
+        const requested = [...inverses.values()].filter(change => input.keys === undefined || input.keys.includes(change.key))
         const { changes, person } = declared.personal ? yield* ownKeys(kind, requested) : { changes: requested, person: undefined }
         agentCount = Math.max(agentCount + 1, yield* Clock.currentTimeMillis)
         const written = yield* commit({
@@ -985,6 +1055,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       return [
         contribute(sharedPanelsCompact).impl({ name: 'sqlite', strength: 'default', run: compact }),
         contribute(sharedPanelsHistory).impl({ name: 'sqlite', strength: 'default', run: history }),
+        contribute(sharedPanelsValuesAt).impl({ name: 'sqlite', strength: 'default', run: valuesAt }),
         contribute(sharedPanelsRestore).impl({ name: 'sqlite', strength: 'default', run: restore }),
         contribute(sharedPanelsRevertRun).impl({ name: 'sqlite', strength: 'default', run: revertRun }),
         contribute(sharedPanelsUndo).impl({ name: 'sqlite', strength: 'default', run: undo }),

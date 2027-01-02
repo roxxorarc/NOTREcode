@@ -273,6 +273,7 @@
     "sharedPanels.history",
     "sharedPanels.kinds",
     "sharedPanels.undo",
+    "sharedPanels.valuesAt",
     "skills.diff",
     "skills.get",
     "skills.history",

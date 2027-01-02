@@ -698,6 +698,7 @@ export const builtinContributors: Contributors = {
   "sharedPanels.set": ["mcp","members","self-improve","tools"],
   "sharedPanels.show": ["mcp","members","self-improve","tools"],
   "sharedPanels.undo": ["mcp","members","self-improve"],
+  "sharedPanels.valuesAt": ["members"],
   "sharedPanels.watch": ["members"],
   "sharedWork.connect": ["mcp","self-improve"],
   "sharedWork.disconnect": ["mcp","self-improve"],

@@ -104,7 +104,7 @@ export const sharedPanelsHistory = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'List writes to one shared panel, newest first, without values. Pass nextBefore as before for older writes. Each seq is the last revision of a write.',
+    'List writes to one shared panel, newest first. Pass nextBefore as before for older writes. Each seq is the last revision of a write. With `values`, each write also says what every key held before it and after it, and which revision an undo took back. Read-only.',
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: PanelKind,
@@ -113,12 +113,50 @@ export const sharedPanelsHistory = defineOperation({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
       description: 'The most writes on one page, 1 to 100.',
     }),
+    values: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Also say what each key held before and after every write.' }),
   }).check(oneOwner),
   output: Schema.Struct({
     changes: Schema.Array(
-      Schema.Struct({ seq: PanelCount, writer: Schema.String, runId: Schema.NullOr(Schema.String), at: Schema.Int, keys: Schema.Array(PanelKey) }),
+      Schema.Struct({
+        seq: PanelCount,
+        writer: Schema.String,
+        runId: Schema.NullOr(Schema.String),
+        at: Schema.Int,
+        keys: Schema.Array(PanelKey),
+        values: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              key: PanelKey,
+              before: Schema.optionalKey(PanelValue).annotate({ description: 'Absent when the key held nothing before the write.' }),
+              after: Schema.optionalKey(PanelValue).annotate({ description: 'Absent when the write removed the key.' }),
+            }),
+          ),
+        ).annotate({ description: 'Only with `values`: one entry per key of the write, in the order it saved them.' }),
+        undoes: Schema.optionalKey(Schema.NullOr(PanelCount)).annotate({
+          description: 'Only with `values`: the revision this write took back with sharedPanels.undo, null when it took back nothing.',
+        }),
+      }),
     ),
     nextBefore: Schema.NullOr(PanelCount),
+  }),
+  error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
+})
+
+export const sharedPanelsValuesAt = defineOperation({
+  id: 'sharedPanels.valuesAt',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'What one shared panel held right after a write: every key with the value it had then, by key, and the keys it did not hold left out. `seq` is the last revision of a write, as sharedPanels.history gives it. Read-only.',
+  input: Schema.Struct({
+    ...panelOwnerFields,
+    kind: PanelKind,
+    panel: PanelId,
+    seq: PanelCount.annotate({ description: 'The last revision of a write, from sharedPanels.history.' }),
+  }).check(oneOwner),
+  output: Schema.Struct({
+    seq: PanelCount,
+    entries: Schema.Array(Schema.Struct({ key: PanelKey, value: PanelValue })),
   }),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
 })
@@ -148,8 +186,19 @@ export const sharedPanelsRestore = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Restore keyed values of a shared panel to a seq from sharedPanels.history in one new write. Runs only when the person asked. Only a person with edit rights can restore.',
-  input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, panel: PanelId, seq: PanelCount }).check(oneOwner),
+    'Restore keyed values of a shared panel to a seq from sharedPanels.history in one new write: only the keys in `keys`, else every key the writes since then changed. Runs only when the person asked. Only a person with edit rights can restore.',
+  input: Schema.Struct({
+    ...panelOwnerFields,
+    kind: PanelKind,
+    id: PanelId,
+    panel: PanelId,
+    seq: PanelCount,
+    keys: Schema.optionalKey(
+      Schema.Array(PanelKey)
+        .check(Schema.isBetweenLength(1, 100))
+        .annotate({ description: 'Only these keys go back to their value then; every other key stays as it is now.' }),
+    ),
+  }).check(oneOwner),
   output: Schema.Struct({ panel: PanelId, seq: PanelCount }),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
 })
@@ -170,6 +219,7 @@ export { sharedPanelsUndo }
 export const operations = [
   sharedPanelsCompact,
   sharedPanelsHistory,
+  sharedPanelsValuesAt,
   sharedPanelsRestore,
   sharedPanelsRevertRun,
   sharedPanelsUndo,

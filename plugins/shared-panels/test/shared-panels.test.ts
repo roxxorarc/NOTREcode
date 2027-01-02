@@ -43,6 +43,7 @@ import {
   sharedPanelsRevertRun,
   sharedPanelsGet,
   sharedPanelsUndo,
+  sharedPanelsValuesAt,
 } from '../src/contracts.ts'
 import { entries } from '../src/exposures.ts'
 import { sharedPanelsPlugin } from '../src/index.ts'
@@ -1224,6 +1225,95 @@ describe('a secret kind shows a reader only their own values', () => {
         answer.people.map(each => each.participant),
         [guest.participant.id],
       )
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+  it.effect('the history and an older page of a secret kind give a reader only their own values, and an approver every one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([secretVotes, members])
+      yield* everyoneVotes(kernel)
+      const at = { thread: 't1', kind: 'board', panel: 'one' }
+      const own = (yield* watch(kernel, {}, guest)).first.you ?? ''
+      const keysOf = (as: Invocation) =>
+        Effect.gen(function* () {
+          const { changes } = yield* kernel.invoke(sharedPanelsHistory, { ...at, values: true }).pipe(withInvocation(as))
+          const newest = changes[0]?.seq ?? 0
+          const page = yield* kernel.invoke(sharedPanelsValuesAt, { ...at, seq: newest }).pipe(withInvocation(as))
+
+          return {
+            history: changes.flatMap(change => (change.values ?? []).map(each => each.key)).sort(),
+            page: page.entries.map(each => each.key),
+          }
+        })
+
+      assert.deepStrictEqual(yield* keysOf(guest), { history: [`${own}vote`], page: [`${own}vote`] })
+      const approver = yield* keysOf(alice)
+      assert.strictEqual(approver.history.length, 3)
+      assert.strictEqual(approver.page.length, 3)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('the history of a secret kind lists for a reader only the changes to their own values, with or without values', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([secretVotes, members])
+      yield* everyoneVotes(kernel)
+      const at = { thread: 't1', kind: 'board', panel: 'one' }
+      const own = (yield* watch(kernel, {}, guest)).first.you ?? ''
+      for (const values of [false, true]) {
+        const { changes } = yield* kernel.invoke(sharedPanelsHistory, { ...at, values }).pipe(withInvocation(guest))
+        assert.deepStrictEqual(
+          changes.map(change => change.keys),
+          [[`${own}vote`]],
+          `values: ${values}`,
+        )
+      }
+      const approver = yield* kernel.invoke(sharedPanelsHistory, at).pipe(withInvocation(alice))
+      assert.strictEqual(approver.changes.length, 3)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('with the plugin of a kind off, its history gives no values and its older page none either', () =>
+    Effect.gen(function* () {
+      yield* everyoneVotes(yield* start([secretVotes, members]))
+      const without = yield* start([members])
+      const at = { thread: 't1', kind: 'board', panel: 'one' }
+      const history = yield* Effect.flip(without.invoke(sharedPanelsHistory, { ...at, values: true }).pipe(withInvocation(guest)))
+      assert.strictEqual(history._tag === 'SharedPanelRefused' ? history.reason : history._tag, 'unknown-kind')
+      const page = yield* Effect.flip(without.invoke(sharedPanelsValuesAt, { ...at, seq: 3 }).pipe(withInvocation(guest)))
+      assert.strictEqual(page._tag === 'SharedPanelRefused' ? page.reason : page._tag, 'unknown-kind')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('an older page is the page as it was, also when someone writes while it is read', () =>
+    Effect.gen(function* () {
+      const kinds = yield* Ref.make(0)
+      const armed = yield* Ref.make(false)
+      /** Writes Alice's vote again in the middle of a read: on the second kinds question of one call. */
+      const writesBetween = definePlugin({
+        id: 'writes-between',
+        version: '1',
+        operations: [],
+        setup: Effect.succeed([
+          contribute(sharedPanelsKinds).around({
+            name: 'write-between',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                if ((yield* Ref.get(armed)) && (yield* Ref.updateAndGet(kinds, count => count + 1)) === 2) {
+                  yield* Ref.set(armed, false)
+                  yield* Effect.orDie(set(yield* Kernel, { client: 'laptop', count: 2, changes: [{ key: 'me/vote', value: 'changed' }] }))
+                }
+
+                return yield* next(input)
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* start([secretVotes, members, writesBetween])
+      yield* everyoneVotes(kernel)
+      yield* Ref.set(armed, true)
+      const page = yield* kernel.invoke(sharedPanelsValuesAt, { thread: 't1', kind: 'board', panel: 'one', seq: 2 }).pipe(withInvocation(alice))
+
+      assert.isFalse(yield* Ref.get(armed), 'the write ran during the read')
+      assert.deepStrictEqual(page.entries.map(each => each.value).sort(), ['no', 'yes'])
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

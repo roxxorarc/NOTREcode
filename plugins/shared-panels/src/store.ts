@@ -123,6 +123,11 @@ export const migrations: ReadonlyArray<Migration> = [
  run_id TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(scope,owner,kind,panel,run_id))`),
     ),
   },
+  {
+    // The revision a write took back with `undo`, so a change says which one it reversed and a reader offers the redo.
+    id: '009-shared-panel-undoes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE shared_panel_change ADD COLUMN undoes INTEGER`)),
+  },
 ]
 
 /** How long the last call of a client is known: a call sent again after this counts as a new one. */
@@ -133,7 +138,17 @@ const encodeValue = Schema.encodeEffect(JsonText)
 const decodeValue = Schema.decodeUnknownEffect(JsonText)
 const Keys = Schema.fromJsonString(Schema.Array(Schema.String))
 const decodeHistory = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ seq: Schema.Int, writer: Schema.String, runId: Schema.NullOr(Schema.String), at: Schema.Int, keys: Keys })),
+  Schema.Array(
+    Schema.Struct({
+      seq: Schema.Int,
+      first: Schema.Int,
+      writer: Schema.String,
+      runId: Schema.NullOr(Schema.String),
+      at: Schema.Int,
+      keys: Keys,
+      undoes: Schema.NullOr(Schema.Int),
+    }),
+  ),
 )
 const encodeKeys = Schema.encodeEffect(Keys)
 const utf8 = new TextEncoder()
@@ -301,17 +316,54 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(error => (error._tag === 'SharedPanelRefused' ? error : failureOf(error))),
     )
 
-  // Read only metadata. Page by the last revision of a whole write, never by row offset.
-  const history = Effect.fn('shared-panels history')(function* (input: PanelAt & { readonly before?: number; readonly limit?: number }) {
+  /**
+   * Read only metadata, or with `values` the value each key had and the one the write left, taken from the log's inverse.
+   * Page by the last revision of a whole write, never by row offset. A write that took a revision back names it.
+   */
+  const history = Effect.fn('shared-panels history')(function* (
+    input: PanelAt & { readonly before?: number; readonly limit?: number; readonly values?: boolean },
+  ) {
     const limit = input.limit ?? 50
-    const rows = yield* sql`SELECT MAX(revision) AS seq,
-      json_extract(json_extract(client, '$[0]'), '$[0]') AS writer, run_id AS runId, at, json_group_array(key) AS keys
-      FROM shared_panel_change WHERE ${within(input)}
-      GROUP BY client,count,at,run_id HAVING MAX(revision) < ${input.before ?? Number.MAX_SAFE_INTEGER}
-      ORDER BY seq DESC LIMIT ${limit + 1}`
-    const changes = yield* decodeHistory(rows.slice(0, limit))
+    const rows = yield* sql`SELECT MAX(revision) AS seq, MIN(revision) AS first,
+        json_extract(json_extract(client, '$[0]'), '$[0]') AS writer, run_id AS runId, at, json_group_array(key) AS keys,
+        MAX(undoes) AS undoes
+        FROM shared_panel_change WHERE ${within(input)}
+        GROUP BY client,count,at,run_id HAVING MAX(revision) < ${input.before ?? Number.MAX_SAFE_INTEGER}
+        ORDER BY seq DESC LIMIT ${limit + 1}`
+    const writes = yield* decodeHistory(rows.slice(0, limit))
+    const nextBefore = rows.length > limit ? (writes.at(-1)?.seq ?? null) : null
+    if (input.values !== true)
+      return {
+        changes: writes.map(({ seq, writer, runId, at, keys }) => ({ seq, writer, runId, at, keys })),
+        nextBefore,
+      }
 
-    return { changes, nextBefore: rows.length > limit ? (changes.at(-1)?.seq ?? null) : null }
+    // Every row of the page in one read, cut into writes at the last revision of each: the order the write saved them.
+    const oldest = writes.at(-1)
+    const ends = new Set(writes.map(each => each.seq))
+    const rowsOf = oldest === undefined ? [] : yield* changes({ ...input, after: oldest.first - 1, through: writes[0]?.seq ?? 0 })
+    type Read = Array<{ key: string; before?: Schema.Json; after?: Schema.Json }>
+    const values = new Map<number, Read>()
+    let write: Read = []
+    for (const { revision, key, value, before } of rowsOf) {
+      write.push({ key, ...(before === undefined ? {} : { before }), ...(value === undefined ? {} : { after: value }) })
+      if (!ends.has(revision)) continue
+      values.set(revision, write)
+      write = []
+    }
+
+    return {
+      changes: writes.map(each => ({
+        seq: each.seq,
+        writer: each.writer,
+        runId: each.runId,
+        at: each.at,
+        keys: each.keys,
+        values: values.get(each.seq) ?? [],
+        undoes: each.undoes,
+      })),
+      nextBefore,
+    }
   }, Effect.mapError(failureOf))
 
   const includesText = Effect.fn('shared-panels text check')(function* (input: PanelAt & { readonly revision: number }) {
@@ -577,9 +629,9 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
             ON CONFLICT (scope, owner, kind, panel, key) DO UPDATE SET
               state = excluded.state, value = excluded.value, revision = excluded.revision, client = excluded.client, unpressed = excluded.unpressed,
               updated_at = excluded.updated_at`
-          yield* sql`INSERT INTO shared_panel_change (scope, owner, kind, panel, revision, key, value, before, before_revision, restored, client, count, unpressed, at, text_update, run_id)
+          yield* sql`INSERT INTO shared_panel_change (scope, owner, kind, panel, revision, key, value, before, before_revision, restored, client, count, unpressed, at, text_update, run_id, undoes)
             VALUES (${input.scope}, ${input.owner}, ${input.kind}, ${input.panel}, ${revision}, ${key}, ${text},
-              ${previous?.value ?? null}, ${previous?.revision ?? 0}, ${restored}, ${client}, ${input.count}, ${unpressed}, ${input.at}, ${fresh[index]?.update ?? null}, ${input.runId ?? null})`
+              ${previous?.value ?? null}, ${previous?.revision ?? 0}, ${restored}, ${client}, ${input.count}, ${unpressed}, ${input.at}, ${fresh[index]?.update ?? null}, ${input.runId ?? null}, ${undo?.revision ?? null})`
           const value = fresh[index]?.value
           stored.set(key, {
             row: { key, value: text, revision, client },
