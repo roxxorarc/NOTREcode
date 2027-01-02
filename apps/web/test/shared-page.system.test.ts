@@ -41,33 +41,37 @@ notre.state.on(values=>{for(const box of boxes){box.disabled=false;box.checked=v
 const where = ['Lisbon', 'Porto'] as const
 /**
  * A page that says "your vote": each person saves their own value as `me/vote`, which the page reads back as `me/vote`
- * and sees the others' as `person/<id>/vote`, so it counts every vote and draws one row per place — the name with the
- * share at the right edge, a thin bar under it filled as far as the share on a neutral track, a check by the reader's own
- * row — and the count under them. Its buttons answer only once the page has its values, as a page may not save before the
- * first `notre.state.on`. Fictional places only.
+ * and sees the others' as `person/<id>/vote`, so it counts every vote and draws one frame of places, a hairline between
+ * them — the name with the reader's check right after it, the share on the right edge, a thin bar under them filled as
+ * far as the share on a neutral track — and one line under them, "Your vote: Porto · 2 votes". Its buttons answer only
+ * once the page has its values, as a page may not save before the first `notre.state.on`. Fictional places only.
  */
 const votePage =
   `<!doctype html><html><head><title>Away day</title><meta name="notre-page" content="away-day-vote">` +
   `<style>html,body{margin:0;font:14px/20px system-ui,sans-serif}main{padding:8px}h1{margin:0 0 8px;font-size:16px;line-height:32px}` +
-  `.choices{display:grid;gap:4px;margin:0;padding:0;list-style:none}` +
-  // The label and its share on one line, the bar under them: the share ends on the same edge in every row, because the
-  // check's column is reserved whether or not this reader's check stands in it.
-  `button{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-content:center;align-items:center;gap:4px 8px;box-sizing:border-box;width:100%;min-height:44px;padding:6px 10px;font:inherit;text-align:left;color:inherit;border:1px solid var(--notre-color-border);border-radius:4px;background:var(--notre-color-bg-raised)}` +
+  // One frame for the places, a hairline between them: a row is not a box of its own, so nothing collides with the row
+  // beside it and the chosen one needs no outline.
+  `.choices{display:grid;margin:0;padding:0;list-style:none;border:1px solid var(--notre-color-border);border-radius:4px;overflow:hidden}` +
+  `.choices>li+li{border-top:1px solid var(--notre-color-border)}` +
+  // The name, its check right after it, then the share on the right edge, the bar under them: the check's column is
+  // reserved whether or not this reader's check stands in it, so no row shifts.
+  `button{display:grid;grid-template-columns:auto 14px 1fr auto;align-content:center;align-items:center;gap:4px 6px;box-sizing:border-box;width:100%;min-height:44px;padding:6px 10px;font:inherit;text-align:left;color:inherit;border:0;background:transparent}` +
   `.track{grid-column:1/-1;height:7px;border-radius:2px;overflow:hidden;background:var(--notre-color-border-strong)}` +
   `.fill{display:block;width:var(--share,0%);height:100%;background:var(--notre-color-accent)}` +
-  `button[aria-pressed="true"]{outline:2px solid var(--notre-color-accent)}` +
-  `.place{min-width:0;overflow-wrap:anywhere}.share{font-variant-numeric:tabular-nums;color:var(--notre-color-fg-muted)}` +
+  `button[aria-pressed="true"]{background:var(--notre-color-accent-subtle)}` +
+  `.place{min-width:0;overflow-wrap:anywhere}` +
+  `.share{grid-column:4;font-variant-numeric:tabular-nums;color:var(--notre-color-fg-muted)}` +
   `.mine{color:var(--notre-color-accent);text-align:center}p{margin:8px 0 0;color:var(--notre-color-fg-muted)}</style></head>` +
   `<body><main><h1>Where for the away day?</h1><ul class="choices" id="choices" aria-busy="true">` +
   where
     .map(
       place =>
         `<li><button type="button" data-vote="${place}" disabled aria-label="${place}">` +
-        `<span class="place">${place}</span><span class="share">0%</span><span class="mine" data-mine aria-hidden="true" hidden>✓</span>` +
+        `<span class="place">${place}</span><span class="mine" data-mine aria-hidden="true" hidden>✓</span><span class="share">0%</span>` +
         `<span class="track" aria-hidden="true"><span class="fill"></span></span></button></li>`,
     )
     .join('') +
-  `</ul><p id="yours">You have not voted yet.</p><p id="total">No votes yet.</p></main>` +
+  `</ul><p id="tally">No votes yet.</p></main>` +
   `<script>\n` +
   `const buttons=[...document.querySelectorAll('[data-vote]')]\n` +
   `for(const button of buttons)button.addEventListener('click',()=>notre.state.set('me/vote',button.dataset.vote))\n` +
@@ -89,8 +93,8 @@ const votePage =
   `    button.querySelector('[data-mine]').hidden=place!==mine\n` +
   `    button.setAttribute('aria-label',place+': '+share+' percent, '+count+' of '+cast+' '+(cast===1?'vote':'votes')+(place===mine?', your vote':''))\n` +
   `  }\n` +
-  `  document.getElementById('yours').textContent=mine===undefined?'You have not voted yet.':'Your vote: '+mine\n` +
-  `  document.getElementById('total').textContent=cast===0?'No votes yet.':cast+' '+(cast===1?'vote':'votes')\n` +
+  `  const total=cast===0?'No votes yet.':cast+' '+(cast===1?'vote':'votes')\n` +
+  `  document.getElementById('tally').textContent=(mine===undefined?'':'Your vote: '+mine+' · ')+total\n` +
   `})\n` +
   `</script></body></html>`
 
@@ -283,9 +287,7 @@ const pictureOf = Effect.fn('shared page picture')(function* (options: {
     )
     // A frame that sat outside the pane is rasterized on the frame after it is scrolled back in: without this the picture
     // catches the older copy's page as an empty box, while its document is the page all along.
-    yield* Effect.promise(() =>
-      page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined))))),
-    )
+    yield* Effect.promise(() => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined))))))
   })
   yield* settled.pipe(
     Effect.retry({ times: 3 }),
@@ -299,9 +301,12 @@ const pictureOf = Effect.fn('shared page picture')(function* (options: {
               : `${stand.what} is not in the thread`,
           )
           .join(', ')
-        throw new Error(`${viewport.name}: the picture of ${step} does not hold it in ${String(height)} px of thread: ${apart} (${String(Cause.squash(cause))})`, {
-          cause: Cause.squash(cause),
-        })
+        throw new Error(
+          `${viewport.name}: the picture of ${step} does not hold it in ${String(height)} px of thread: ${apart} (${String(Cause.squash(cause))})`,
+          {
+            cause: Cause.squash(cause),
+          },
+        )
       }),
     ),
   )
@@ -610,16 +615,21 @@ describe('web: a page that keeps what people set on it, in two browsers', () => 
           const onPhone = { page: small, viewport: phone, mine: 'Porto' }
           const voters = [onDesktop, onPhone]
           const choose = (page: Page, place: string) => pageIn(page, cardFrame).getByRole('button', { name: new RegExp(`^${place}: `, 'u') })
-          /** What a voter reads: their own vote, every row's share, the check by their own row, and the votes cast. */
+          /** What a voter reads: their own vote and the votes cast on one line, every row's share, the check by their own. */
           const voted = (voter: typeof onDesktop, reads: { readonly total: string; readonly shares: ReadonlyArray<readonly [string, string]> }) =>
             Effect.gen(function* () {
               const drawn = pageIn(voter.page, cardFrame)
               yield* waitStep({
                 page: voter.page,
-                step: `${voter.viewport.name} reads its own vote`,
-                locator: drawn.locator('#yours', { hasText: `Your vote: ${voter.mine}` }),
+                step: `${voter.viewport.name} reads its own vote and the count on one line`,
+                locator: drawn.locator('#tally', { hasText: `Your vote: ${voter.mine} · ${reads.total}` }),
                 timeout: 30_000,
               })
+              assert.strictEqual(
+                yield* Effect.promise(() => drawn.locator('#tally').innerText()),
+                `Your vote: ${voter.mine} · ${reads.total}`,
+                'the vote and the count are one line, not two',
+              )
               for (const [place, share] of reads.shares) {
                 yield* waitStep({
                   page: voter.page,
@@ -637,11 +647,6 @@ describe('web: a page that keeps what people set on it, in two browsers', () => 
                 1,
                 'one check stands, by the row the reader voted for',
               )
-              yield* waitStep({
-                page: voter.page,
-                step: `${voter.viewport.name} counts every vote`,
-                locator: drawn.locator('#total', { hasText: reads.total }),
-              })
             })
           for (const voter of voters) {
             listen(voter.page, `vote ${voter.viewport.name}`)

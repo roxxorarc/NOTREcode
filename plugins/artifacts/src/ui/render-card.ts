@@ -7,7 +7,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { AskToEdit, PanelNotice } from '@notrecode/web-plugin/shared-panel'
 import { sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
-import { inlineError } from '@notrecode/web-plugin/design'
+import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { PanelParts } from '@notrecode/web-plugin/panel'
@@ -301,6 +301,9 @@ export class AskEdit extends Command.Service<AskEdit>()('artifact-card/AskEdit',
   )
 }
 
+/** The box a notice in the card sits in: its grid, its gaps and its 8 px sides, whatever it has to say. */
+const noticeBox = { display: 'grid', gap: 0.5, paddingBlock: 0.5, paddingInline: 1 } as const
+
 const styles = {
   card: css.class({
     marginBlock: 0.5,
@@ -313,7 +316,13 @@ const styles = {
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingBlock: 0.5, paddingInline: 1 }),
   caption: css.class({ minWidth: 0, fontSize: 'xs', color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   frame: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: 0, backgroundColor: 'bg' }),
-  notice: css.class({ display: 'grid', gap: 0.5, paddingBlock: 0.5, paddingInline: 1 }),
+  // A page a newer one has replaced: still readable, and plainly not the live one. `inert` already takes its presses;
+  // the lower opacity keeps its ticks and boxes from reading as live controls beside the newest version's.
+  aged: css.class({ opacity: 0.6 }),
+  notice: css.class(noticeBox),
+  // An older copy says it in a strip of its own, tinted the way the info note is (a hint, neither selection nor an
+  // outcome), so the reader sees the frame under it as set aside before reading a word.
+  olderNotice: css.class(noticeBox, { backgroundColor: 'info-subtle' }),
   noticeText: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   // An older copy of the page: the card's own words, at its body size, never the quiet grey of a line about a change.
   olderText: css.class({ margin: 0, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
@@ -392,12 +401,13 @@ const caption = (card: RenderCard): string => `${card.title}${card.truncated ? `
 
 /**
  * The stored page in its sandboxed frame: scripts run on an opaque origin, and its document allows no network. An older
- * copy of the page keeps its frame readable and takes no press: what its values became is in the version below it.
+ * copy of the page keeps its frame readable, reads paler than the live one and takes no press: what its values became is
+ * in the version below it.
  */
 const pageFrame = RenderCardDef.fragment((h, card: RenderCard, full: boolean, older: boolean) => {
   const shown = { label: card.title, html: card.source, ...(card.state === undefined ? {} : { state: card.state }) }
   const frame = full ? SandboxedPage.frame(h, shown) : SandboxedPage.frame(h, { ...shown, fit: { min: 48, max: 360 } })
-  return frame.attr('inert', older ? '' : undefined).class(full ? styles.fullFrame : styles.frame)
+  return frame.attr('inert', older ? '' : undefined).class(classes(full ? styles.fullFrame : styles.frame, older && styles.aged))
 })
 
 /** The diagram through the diagrams plugin's `markdown.code:mermaid` item, or its source when no plugin draws it. */
@@ -417,8 +427,9 @@ const body = RenderCardDef.fragment((h, card: RenderCard, full: boolean, older: 
 
 /**
  * The one thing to tell about the page. An older copy of it: first in the card, above the frame, in the card's own words
- * and size, with the one press that goes to the version that holds every value. Any other: after the frame, so the frame
- * keeps its place and its page when the line comes or goes, with a button for each command the line names.
+ * and size on a strip of its own, with the one strong press that goes to the version that holds every value. Any other:
+ * after the frame, so the frame keeps its place and its page when the line comes or goes, with a button for each command
+ * the line names.
  */
 const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: boolean, first: boolean) => {
   const notice = model.notice
@@ -426,13 +437,13 @@ const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: bool
   if (first)
     return h.div
       .attr('data-artifact-notice', '')
-      .class(styles.notice)
+      .class(styles.olderNotice)
       .children(
         h.p.attr('role', 'status').class(styles.olderText).children(notice.text),
         h.div.class(styles.noticeActions).children(
           Button(h, { props: { type: 'button' }, onPress: RenderCardMessage.GoToNewest() })
             .attr('data-artifact-go-newest', '')
-            .class(buttonClasses.secondarySm)
+            .class(buttonClasses.primarySm)
             .children('Go to newest version'),
         ),
       )

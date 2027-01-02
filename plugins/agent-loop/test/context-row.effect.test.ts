@@ -127,6 +127,22 @@ describe('the Context updated row', () => {
     }),
   )
 
+  it.effect('one change reads as two levels: who did what at the row’s colour, then when, a level quieter', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ContextRowNoDeps, {})
+      s.expectHas(ReadContext.make()).resolve(ReadContext, ContextRowMessage.Loaded({ entries: ReadContext.entriesOf(panel) }))
+      s.click(Locator.attr('data-part', 'context-updated'))
+      // The same words the agent read, on one line: the island splits it, the record that reached the agent does not.
+      const line = s.get(Locator.text('Sam ticked jacket · 9:12'))
+      assert.strictEqual(Locator.textOf(line), 'Sam ticked jacket · 9:12')
+      const [act, when] = line.children ?? []
+      assert.strictEqual(Locator.textOf(act!), 'Sam ticked jacket', 'who did what comes first')
+      assert.isUndefined(act!.attrs?.['class'], 'the act reads at the row’s own colour')
+      assert.strictEqual(Locator.textOf(when!), ' · 9:12', 'the separator stays with the time')
+      assert.isString(when!.attrs?.['class'], 'the time carries its own, quieter colour')
+    }),
+  )
+
   it.effect('a long heading wraps while the row is open, so its header shows all of it, and ends in an ellipsis while it is closed', () =>
     Effect.gen(function* () {
       const long = '12 changes since Yesterday 9:30'

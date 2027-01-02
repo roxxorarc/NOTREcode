@@ -14,7 +14,8 @@ import { ContextReminder } from '../context-reminder.ts'
  * `<system-reminder>` text, as one quiet closed row, "Context updated · skill release-notes", the way DSH and Claude Code
  * keep system reminders out of the conversation. Open, each entry in a person's words; an entry that came with a summary
  * of its own ("2 changes since 9:30", then "Sam ticked jacket · 9:12") keeps the agent's text behind a closed fold, and a
- * row that says that heading in its header opens on the changes under it.
+ * row that says that heading in its header opens on the changes under it. A change is two levels: who did what at the
+ * colour a person reads a line in, and the time after it a level quieter, so the record is read at a glance.
  *
  * Everything it draws travels with the slot (`IslandParams`: the part's `data`): it reads nothing.
  */
@@ -104,8 +105,12 @@ const styles = {
     borderLeftColor: 'border',
   }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
-  /** One change under the heading of a summary: who did what, and when, one line each. */
-  row: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  /**
+   * One change under the heading of a summary: who did what, one line each, at the colour a person reads a line in, and
+   * when, a level quieter (`when`) so the two parts of the record never weigh the same.
+   */
+  row: css.class({ margin: 0, color: 'fg', fontSize: 'xs' }),
+  when: css.class({ color: 'fg-subtle' }),
   raw: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   text: css.class({
     maxHeight: '320px',
@@ -118,6 +123,15 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
+}
+
+/**
+ * A change line as its two levels: who did what, then when. The words are the ones the plugin wrote (the same line the
+ * agent read), and the time keeps the ` · ` that joins them, so one line stays one line.
+ */
+const levelsOf = (line: string): ReadonlyArray<string> => {
+  const at = line.lastIndexOf(' · ')
+  return at < 0 ? [line] : [line.slice(0, at), line.slice(at)]
 }
 
 const ContextRowModel = Schema.Struct({ entries: Schema.Array(Entry), open: Schema.Boolean })
@@ -134,13 +148,27 @@ export const ContextRowNoDeps = Def.make({
     // A summary is a heading and then a line per change; the closed row and the row of several keep the heading alone.
     const headOf = (label: string) => label.split('\n')[0] ?? label
     const labels = [...new Set(model.entries.map(entry => headOf(entry.label)))].join(', ')
-    // A row of one entry already says that entry's heading in its header, so the body gives the changes alone: never twice.
+    // Whether the body may keep the heading: a row of one entry already says it in its header.
     const alone = model.entries.length === 1
-    /** The lines of one entry: its heading, then one row per change. */
+    /** The lines of one entry: its heading, then one row per change, the act at the row's colour and the time quieter. */
     const linesOf = (entry: typeof Entry.Type, index: number) => {
       const lines = entry.label.split('\n')
-      return (alone && entry.folded === true ? lines.slice(1) : lines).map((line, at) =>
-        h.p.key(`line:${index}:${at}`).class(at === 0 ? styles.label : styles.row).children(line),
+      // A row of one entry already says that entry's heading in its header, so its body gives the changes alone: then
+      // every line under it is a change, and none of them is drawn as a heading.
+      const headed = !(alone && entry.folded === true)
+      return (headed ? lines : lines.slice(1)).map((line, at) =>
+        headed && at === 0
+          ? h.p.key(`line:${index}:${at}`).class(styles.label).children(line)
+          : h.p
+              .key(`line:${index}:${at}`)
+              .class(styles.row)
+              .children(
+                ...levelsOf(line).map((level, which) =>
+                  which === 0
+                    ? h.span.key(`level:${index}:${at}:act`).children(level)
+                    : h.span.key(`level:${index}:${at}:when`).class(styles.when).children(level),
+                ),
+              ),
       )
     }
     return h.div.attr('data-context-updated', String(model.entries.length)).children(

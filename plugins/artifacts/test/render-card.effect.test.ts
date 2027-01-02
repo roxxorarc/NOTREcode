@@ -314,7 +314,10 @@ describe('the page and diagram card on Effect UI', () => {
         .expectMount(SandboxedPage.drawn(shown))
         .expect(Locator.inside(Locator.attr('data-artifact-fullscreen'), button))
         .toHaveText('Enable shared-panels')
-      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'off', text: 'Not saved now. Ask its owner to enable the plugin `shared-panels`.' } }))
+      s.subscription(
+        'notice',
+        RenderCardMessage.Noticed({ notice: { kind: 'off', text: 'Not saved now. Ask its owner to enable the plugin `shared-panels`.' } }),
+      )
         .expect(button)
         .toBeAbsent()
     }),
@@ -329,14 +332,26 @@ describe('the page and diagram card on Effect UI', () => {
       const line = Locator.inside(notice, Locator.attr('role', 'status'))
       const go = Locator.attr('data-artifact-go-newest')
       const s = yield* HtmlScene.make(RenderCardNoDeps, {})
-      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } }))
-        .expectMount(SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }))
+      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } })).expectMount(
+        SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }),
+      )
+      // A live copy, and the plain box the card's other notices are drawn in: the older copy is set apart from both.
+      const classOf = (locator: Locator.Locator) => s.get(locator).attrs?.['class']
+      const liveFrame = classOf(Locator.tag('iframe'))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'off', text: 'Not saved now.' } }))
+      const plainNotice = classOf(notice)
+      assert.isDefined(plainNotice)
       s.subscription('panel', RenderCardMessage.Paged({ page: 'trip' }))
       s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'superseded', text: older } }))
         .expect(line)
         .toHaveText(older)
         .expect(go)
         .toHaveText('Go to newest version')
+      // Its own strip, tinted, and the one strong press in it.
+      assert.notStrictEqual(classOf(notice), plainNotice, 'the older copy says it on a strip of its own')
+      assert.notStrictEqual(classOf(go), classOf(Locator.attr('data-artifact-open-fullscreen')), 'one strong action in the card, not two')
+      // And its frame reads paler than the live copy's, beside the press that goes to the version that holds every value.
+      assert.notStrictEqual(classOf(Locator.tag('iframe')), liveFrame, 'the older copy’s frame is dimmed, the live one’s is not')
       // Nothing was lost, so the card never says that what was set here is not saved.
       assert.notInclude(Locator.textOf(s.get(line)), 'not saved')
       // Above the page, never under it: the frame keeps every value it shows and takes no press.
