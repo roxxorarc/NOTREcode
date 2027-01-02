@@ -160,4 +160,29 @@ describe('the installation invite', () => {
       assert.lengthOf(again.losing, 0)
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('a second installation owner bootstrapping again changes neither the owner nor the members', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel({
+        owners: ['root', 'alice'],
+        knownParticipants: [
+          { participant: 'alice', source: 'device', name: 'Alice' },
+          { participant: 'bob', source: 'device', name: null },
+          { participant: 'root', source: 'local', name: null },
+        ],
+      })
+      const made = yield* kernel.invoke(orgsBootstrap, { keep: ['bob'], confirm: true }).pipe(withInvocation(root))
+      assert.isTrue(made.created)
+      const org = made.org?.id ?? ''
+      const before = yield* kernel.invoke(orgsGet, { org }).pipe(withInvocation(root))
+
+      const second = yield* kernel.invoke(orgsBootstrap, { name: 'Elsewhere', confirm: true }).pipe(withInvocation(as('alice')))
+      assert.strictEqual(second.created, false, 'an installation organization already exists')
+      assert.strictEqual(second.org?.id, org)
+      assert.lengthOf(second.losing, 0)
+
+      assert.deepStrictEqual(yield* kernel.invoke(orgsGet, { org }).pipe(withInvocation(root)), before, 'neither its owner nor its members changed')
+      assert.lengthOf((yield* kernel.invoke(orgsList, {}).pipe(withInvocation(root))).orgs, 1, 'no second organization')
+    }).pipe(Effect.provide(database)),
+  )
 })
