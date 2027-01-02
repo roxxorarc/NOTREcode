@@ -1,6 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { personGateFullAccess } from '@notrecode/runtime-contracts/person-only'
 import { Effect, FileSystem, Path } from 'effect'
 import { accountsAdd, accountsDisable, accountsEnable, accountsModels } from '../src/contracts.ts'
 import type { AiAccountsOptions } from '../src/plugin.ts'
@@ -52,6 +55,20 @@ const opencodeFixture = (root: string, listings: Readonly<Record<string, Listing
     yield* fs.writeFileString(script, fixture)
 
     return missing({ binary: process.execPath, args: [script, '--catalogue', JSON.stringify(listings)] })
+  })
+
+/** The approval plugin's answer to `approvals.fullAccessAgent`: the agents of `owner` in full access, and no others. */
+const fullAccessFor = (owner: string) =>
+  definePlugin({
+    id: 'stand-in-approvals',
+    version: '1.0.0',
+    operations: [personGateFullAccess],
+    setup: Effect.succeed([
+      contribute(personGateFullAccess).impl({
+        name: 'fixed',
+        run: () => Effect.map(CurrentInvocation, ({ participant }) => participant.kind === 'agent' && participant.onBehalfOf?.id === owner),
+      }),
+    ]),
   })
 
 describe('accounts.models', () => {
@@ -172,6 +189,32 @@ describe('accounts.models', () => {
 
       const granted = yield* kernel.invoke(accountsModels, { account: 'work' }).pipe(Effect.provideService(CallerGrant, new Set(['accounts.models'])))
       assert.deepStrictEqual(granted, [{ id: 'opencode-go/zeta-1', agent: 'opencode' }])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('opens to the owner’s own agent in full access, and still refuses another person’s agent', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-opencode-models-' })
+      const profile = path.join(root, 'work')
+      yield* fs.makeDirectory(profile, { recursive: true })
+      const cli = yield* opencodeFixture(root, { [profile]: { models: ['opencode-go/zeta-1'] } })
+      const { kernel } = yield* accountsKernel({ accounts: { cli }, plugins: [fullAccessFor('alice')] })
+      yield* kernel.invoke(accountsAdd, { id: 'work', kind: 'opencode', profileDir: profile })
+      const as = (participant: { readonly id: string; readonly kind: 'agent'; readonly onBehalfOf: { readonly id: string; readonly kind: 'human' } }) =>
+        Effect.provideService(kernel.invoke(accountsModels, { account: 'work' }), CurrentInvocation, {
+          participant,
+          scope: {},
+          correlationId: 'full-access',
+        })
+
+      assert.deepStrictEqual(yield* as({ id: 'agent-1', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } }), [
+        { id: 'opencode-go/zeta-1', agent: 'opencode' },
+      ])
+      const refused = yield* Effect.flip(as({ id: 'agent-2', kind: 'agent', onBehalfOf: { id: 'bob', kind: 'human' } }))
+      assert.strictEqual(refused._tag, 'OperationDenied')
+      assert.notInclude(refused._tag === 'OperationDenied' ? refused.reason : 'not refused', 'also in full access')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

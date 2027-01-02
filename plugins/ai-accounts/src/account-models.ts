@@ -1,8 +1,9 @@
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { Verdict } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
+import { CallerGrant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
+import { PersonGate, type PersonGateStep } from '@notrecode/runtime-contracts/person-only'
 import { type Duration, Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { CliRunner } from './cli-runner.ts'
@@ -109,17 +110,25 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
 
 const refusal = `accounts.models reads an account's catalogue and may start its official CLI in that profile: ask the person at this machine to run \`notre accounts models --account <id>\`, or grant this caller accounts.models.`
 
+/** The step a refused caller is asked to do; a guest never reads a catalogue. */
+const modelsStep: PersonGateStep = {
+  operation: accountsModels.id,
+  step: 'run `notre accounts models --account <id>`, or grant this caller accounts.models',
+  undo: 'nothing to undo: it only reads the catalogue',
+  guests: 'refused',
+}
+
 /**
  * Reading a catalogue selects an account and starts its CLI: the same reach as `accounts.status`. The person at this
- * machine may ask; a caller that reached this kernel through a server needs `accounts.models` in its grant. An agent
- * turn and an invited guest hold neither, and the refusal names the command a person runs instead.
+ * machine may ask, and so may the owner's own agent in full access (a read: nothing is told); a caller that reached this
+ * kernel through a server needs `accounts.models` in its grant. An agent turn of another person and an invited guest hold
+ * neither, and the refusal names the command a person runs instead.
  */
 export const modelsCaller: Effect.Effect<Verdict, never, Kernel> = Effect.gen(function* () {
   const grant = yield* CallerGrant
   if (grant !== undefined) return grant.has(accountsModels.id) ? Verdict.allow : Verdict.deny(refusal)
-  const caller = yield* CurrentInvocation
 
-  return Participants.actsAsPerson(caller.participant) ? Verdict.allow : Verdict.deny(refusal)
+  return (yield* PersonGate.allows(modelsStep)) ? Verdict.allow : Verdict.deny(yield* PersonGate.refusal(modelsStep))
 })
 
 /** The tool an agent, the MCP server and the palette see; `accounts.models` stays out of @default and @guest. */
