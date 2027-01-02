@@ -44,11 +44,16 @@ export const foldContextColumn = Effect.fn('page context column fold')(function*
 /** Quarter seconds `openStatus` gives the open bands: 30 s. */
 const openStatusTries = 120
 
+/** How long `openStatus` watches the bands it opened, in case the page swaps the panel they stand in: 400 ms, one beat. */
+const openStatusSettle = 400
+
 /**
  * Shows the bands folded into the thread's one line (goal, automations, queue…) with the composer's Status button, the
  * way a person does; a panel that shows them already is left alone. `within` names the panel when the page has several.
  * A page just opened by a link draws its last layout, then the stored one, whose panel starts folded, so a press that went
- * to the first panel is made again on the second. `shows` is what the open bands must show.
+ * to the first panel is made again on the second: the layout keeps one panel per thread and closes the other when the
+ * bodies register (`ChangedKinds`), which draws a new body with its bands folded again, so the press is made once more on
+ * the panel that stays. `shows` is what the open bands must show.
  */
 export const openStatus = Effect.fn('page thread status open')(function* (page: Page, within = '', shows = '') {
   // A page starts on a panel of its own and swaps in the saved layout's: a press before that opens a panel that goes away.
@@ -70,14 +75,25 @@ export const openStatus = Effect.fn('page thread status open')(function* (page: 
   const wanted = `${within} ${shows === '' ? '[data-part="thread-status"][data-open]' : shows}`.trim()
   // The page answers what is drawn, so a page without layout can answer it too; a panel swapped in meanwhile is pressed.
   const drawn = page.locator(wanted).first()
+  const pressed = () =>
+    page.evaluate(selector => {
+      const status = document.querySelector<HTMLButtonElement>(selector)
+      if (status?.getAttribute('aria-expanded') === 'false') status.click()
+    }, press)
   for (let left = openStatusTries; left > 1; left--) {
-    if (yield* visibleWithin(drawn, 250)) return
-    yield* Effect.promise(() =>
-      page.evaluate(selector => {
-        const status = document.querySelector<HTMLButtonElement>(selector)
-        if (status?.getAttribute('aria-expanded') === 'false') status.click()
-      }, press),
+    if (!(yield* visibleWithin(drawn, 250))) {
+      yield* Effect.promise(pressed)
+      continue
+    }
+    // The bands may stand in a panel the page takes away a moment later (the other one for this thread, which folds
+    // them): the bands that stay outlast that beat, so the press is made again on the panel that kept them.
+    const dropped = yield* Effect.promise(() =>
+      drawn.waitFor({ state: 'hidden', timeout: openStatusSettle }).then(
+        () => true,
+        () => false,
+      ),
     )
+    if (!dropped) return
   }
   yield* waitStep({ page, step: `Status shows ${wanted}`, locator: drawn, timeout: 250 })
 })

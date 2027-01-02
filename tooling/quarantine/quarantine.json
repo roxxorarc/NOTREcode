@@ -249,14 +249,6 @@
       "issue": "plans/17-verification-debt.md Q61"
     },
     {
-      "file": "plugins/triggers/test/archived-wakes.system.test.ts",
-      "name": "web: the wakes of an archived thread > are off while it is archived, and are offered back once it is restored",
-      "owner": "main-green lead",
-      "since": "2027-01-01",
-      "reason": "red on main a532dcbbc48c (run cac78595c05a8efa): after the restore the line '2 disabled since archived' exists in the page but stays hidden for 45 s. Why it is hidden is not known, and it may be a product fault; the assertions stay",
-      "issue": "plans/17-verification-debt.md Q63"
-    },
-    {
       "file": "packages/sdk/test/read-growth.test.ts",
       "name": "what a read costs does not grow with the history > every query, asked on a history and on one four times as long",
       "owner": "main-green lead",
