@@ -373,7 +373,7 @@ describe('the page and diagram card on Effect UI', () => {
     }),
   )
 
-  it.effect('the press to the newest version looks in the card’s own thread, then the page, and nothing when none is drawn', () =>
+  it.effect('the press to the newest version looks in the card’s own thread, the page only when the card has no thread, and nothing when none is drawn', () =>
     Effect.sync(() => {
       const document = globalThis.document
       const newest = (thread: string) => newestCard({ page: 'trip', thread, document })?.id
@@ -385,12 +385,17 @@ describe('the page and diagram card on Effect UI', () => {
       ].join('')
       assert.strictEqual(newest('t1'), 'here')
       assert.strictEqual(newest('t2'), 'elsewhere')
-      // Its own thread holds the older copy alone: then, and only then, the rest of the page is what the press finds.
+      // Its own thread holds the older copy alone: the copy in another thread is still not where the press goes. The
+      // newest card is not drawn yet, so the press scrolls nothing.
       document.body.innerHTML = [
         '<section data-thread-panel="t1"><figure id="older" data-artifact-page="trip" data-artifact-older=""></figure></section>',
         '<section data-thread-panel="t2"><figure id="elsewhere" data-artifact-page="trip"></figure></section>',
       ].join('')
-      assert.strictEqual(newest('t1'), 'elsewhere')
+      assert.isUndefined(newest('t1'))
+      // A card drawn outside any thread panel (a page opened on its own) looks in the whole page.
+      document.body.innerHTML = '<main><figure id="alone" data-artifact-page="trip"></figure></main>'
+      assert.strictEqual(newest('t9'), 'alone')
+      assert.strictEqual(newest(''), 'alone')
       // Drawn nowhere: nothing to scroll to, so the card says so and the notice stays.
       document.body.innerHTML = '<section data-thread-panel="t1"><figure data-artifact-page="trip" data-artifact-older=""></figure></section>'
       assert.isUndefined(newest('t1'))

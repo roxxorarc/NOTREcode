@@ -285,9 +285,10 @@ const newestCardsIn = (root: ParentNode | undefined, page: string) => [
 
 /**
  * The newest card of `page` a press goes to: the one drawn inside the `[data-thread-panel]` of `thread`, the thread the
- * card itself is drawn in, and only then one the rest of the page holds. `undefined` when no card of it is drawn: the
- * list draws no newest card yet (a long thread virtualises its rows, a page still loading), so the press leaves the
- * notice in place and scrolls nothing, and pressing again once it is drawn goes to it.
+ * card itself is drawn in. Only a card drawn in no thread panel looks in the whole page: a copy in another thread is never
+ * the answer. `undefined` when no card of it is drawn there: the list draws no newest card yet (a long thread virtualises
+ * its rows, a page still loading), so the press leaves the notice in place and scrolls nothing, and pressing again once it
+ * is drawn goes to it.
  */
 export const newestCard = (input: { readonly page: string; readonly thread: string; readonly document: Document | undefined }): Element | undefined => {
   const own = input.thread === '' ? undefined : input.document?.querySelector(`[data-thread-panel="${input.thread}"]`)
@@ -296,7 +297,7 @@ export const newestCard = (input: { readonly page: string; readonly thread: stri
     return drawn.find(element => element.getClientRects().length > 0) ?? drawn[0]
   }
 
-  return pick(own ?? undefined) ?? pick(input.document)
+  return own === undefined || own === null ? pick(input.document) : pick(own)
 }
 
 /**
