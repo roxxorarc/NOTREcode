@@ -18,7 +18,7 @@ itself, which retires the hand-run `install-lander.sh`.
 ## Items
 
 - [ ] Put the fleet job runner (`fj`: detached jobs that wait for a slot and give way to a landing) into the heavy-work queue plugin code, so agents stop running a loose copy in each host's scratch folder ^fjrvnner
-- [x] Point the queue's `retake_main` setting at `retake-main.ts` under node: it named the removed `.sh`, so every retake after a push failed since 16 December. Proven by the run after the push of 3282 on 24 December 2026, stopped after 6 minutes and commented out again: see `^retakegn` ^retakecf
+- [x] Point the queue's `retake_main` setting at `retake-main.ts` under node: it named the removed `.sh`, so every retake after a push failed since 16 December. Proven by the run after the push of 3282 on 24 December 2026, stopped after 6 minutes and commented out again: see `^retakegn` Proof: `tooling/land-queue/test/retake-main.system.test.ts`. ^retakecf
 - [ ] Make `retake-main.ts` wait while a landing gate or main's check runs on its host, between two groups and before its push: today it checks neither ^retakeyd
 - [ ] Decide whether the retake commit goes through the queue: today it goes straight to main with pictures and stamps only, and a batch that is gating then gates again ^retakepb
 - [ ] Switch `retake_main` on again in landq.conf once the hot reload, composition, landing plan and sync lines are in, the queue is idle, and `^retakeyd` and `^retakepb` are done; its first run retakes everything stale since 16 December, about 30 s a group on a fleet host ^retakegn
