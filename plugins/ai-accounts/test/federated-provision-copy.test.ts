@@ -489,4 +489,53 @@ describe('accounts.provision over the federation peer channel', () => {
       ),
     30_000,
   )
+
+  it.live(
+    'a sealed copy whose ciphertext holds an sk- piece reaches the target intact, and is opened there, not refused as not base64url',
+    () =>
+      onNode(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const where = yield* scratch
+            const targetKeys = yield* keyPair
+            const deviceId = 'device-skpiece'
+            let resource: string | undefined
+            const ingress = federatedProvisionIngress({ localDeviceId: deviceId, peerAuthority })
+            const store = secretStore()
+            const target = yield* startInstallation({
+              databasePath: where.target.database,
+              plugins: [
+                accountsFor({ root: where.target.profiles, env: { NOTRECODE_SECRET_DROP_KEY: yield* privateKeyOf(targetKeys) } }),
+                store.plugin,
+                copyIngress(ingress),
+              ],
+            })
+            resource = accountProvisionResourceOf({ owner: target.did, deviceId })
+            const caller = yield* startInstallation({ databasePath: where.caller.database, plugins: [] })
+            yield* grantCopy({ target, caller, resource })
+
+            // A fixed, invented ciphertext: base64url, with an `sk-` piece the redaction rule matches. Nothing real.
+            const sealed = yield* sealedFor({
+              recipientKey: yield* publicKeyOf(targetKeys),
+              receipt: 'prv_skp1ece012345678',
+              deviceId,
+              alias: 'MISTRAL_API_KEY',
+            })
+            const delivery: ProvisionDelivery = {
+              receipt: sealed.receipt,
+              sealed: { ...sealed.sealed, ciphertext: 'Zm9vsk-invented0000000000000000Zm9v' },
+            }
+
+            // The target opens the bytes it was sent: the decryption is what refuses them (they are not its ciphertext),
+            // never a base64url check that the copy's own ciphertext failed on its way over.
+            const refused = yield* refusal(peerCopy({ caller, resource, delivery }))
+            assert.strictEqual(refused.reason, 'invalid')
+            assert.include(refused.message, 'could not be opened')
+            assert.notInclude(refused.message, 'base64url')
+            assert.deepStrictEqual([...store.written.keys()], [])
+          }),
+        ),
+      ),
+    30_000,
+  )
 })

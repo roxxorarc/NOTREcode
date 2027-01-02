@@ -8,7 +8,7 @@ import { type FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCall
 import type { KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
 import { ParticipantWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
-import { type Json, withVerbatim } from './redaction.ts'
+import { type Json, type Redactor, withVerbatim } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
 import { Redirect, RequestWire, StreamLine } from './wire.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -104,8 +104,28 @@ interface SignOptions {
 }
 
 /**
+ * The sealed fields of one provisioning copy. They are base64url ciphertext and the header the ciphertext is bound to,
+ * so a redaction rule reads random bytes as a key now and then (`sk-` followed by 20 allowed characters) and breaks the
+ * delivery on the other machine. Nothing else of that call is verbatim: its `target` and `receipt` stay redacted.
+ */
+const sealedProvisionFields: VerbatimPaths = ['header', 'ephemeral', 'salt', 'nonce', 'ciphertext'].map(field => ['delivery', 'sealed', field])
+
+/** Input paths that leave unredacted, per operation, for an operation whose caller names no paths of its own. */
+const verbatimByOperation = new Map<string, VerbatimPaths>([['peers.accounts.provisionCopy', sealedProvisionFields]])
+
+/** The paths verbatim for an operation's calls; none unless the operation is listed (see `verbatimByOperation`). */
+export const verbatimOf = (operation: string): VerbatimPaths => verbatimByOperation.get(operation) ?? []
+
+/**
+ * The input as it leaves this installation: every string redacted except the paths verbatim for it, the caller's own
+ * list first and else the operation's (see `verbatimOf`).
+ */
+export const outgoingInput = (redactor: Redactor, operation: string, input: Json, verbatim?: VerbatimPaths | undefined): Json =>
+  withVerbatim(redactor.json(input), input, verbatim ?? verbatimOf(operation))
+
+/**
  * Signs one request envelope; the input is redacted first, because it is about to leave this installation, except the
- * paths the caller names as verbatim (see `withVerbatim`).
+ * paths verbatim for it (see `outgoingInput`).
  */
 const signEnvelope = Effect.fn('sign envelope')(function* (
   deps: FederationDeps,
@@ -115,7 +135,7 @@ const signEnvelope = Effect.fn('sign envelope')(function* (
   if (signer === undefined) return yield* noKey(options.operation, options.participant)
   const base = {
     operation: options.operation,
-    input: withVerbatim(deps.redactor.json(options.input), options.input, options.verbatim ?? []),
+    input: outgoingInput(deps.redactor, options.operation, options.input, options.verbatim),
     participant: signer.wire,
     audience: options.audience,
     correlationId: options.correlationId,
