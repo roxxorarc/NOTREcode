@@ -3,11 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runKind, runsStop, runsList, runsPlugin, runsStart } from '@notrecode/runs'
+import { notifyPublish } from '@notrecode/runtime-contracts/notifications'
+import { personGateFullAccess } from '@notrecode/runtime-contracts/person-only'
 import { layerEnvSecrets } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
@@ -42,6 +44,28 @@ const person = human('local')
 const boot = Effect.gen(function* () {
   const scope = yield* Effect.scope
   const turns: Array<string> = []
+  /** What the owner was told, in order. */
+  const notices: Array<{ readonly body: string }> = []
+  /** The approval plugin's answer: the agents the owner's own turn started are in full access, no others. */
+  const owners = definePlugin({
+    id: 'stand-in-owner',
+    version: '1.0.0',
+    operations: [personGateFullAccess, notifyPublish],
+    setup: Effect.succeed([
+      contribute(personGateFullAccess).impl({
+        name: 'fixed',
+        run: () => Effect.map(CurrentInvocation, ({ participant }) => participant.kind === 'agent' && participant.onBehalfOf?.id === 'local'),
+      }),
+      contribute(notifyPublish).impl({
+        name: 'keep',
+        run: event =>
+          Effect.sync(() => {
+            notices.push(event)
+            return { _tag: 'Accepted' as const }
+          }),
+      }),
+    ]),
+  })
   const fixture = definePlugin({
     id: 'fixture-turns',
     version: '1.0.0',
@@ -81,12 +105,13 @@ const boot = Effect.gen(function* () {
     runsPlugin(),
     triggersPlugin({ reconcileInterval: '1 minute', restartDelay: '1 second' }),
     fixture,
+    owners,
     // The next one of a batch waits for the first answer of a real model otherwise.
     delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false }, stagger: { enabled: false } }),
   ])
   yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
 
-  return { kernel, turns }
+  return { kernel, turns, notices }
 })
 
 /** Lets what is due run to its end: the database is in memory, so it never leaves the scheduler. */
@@ -227,6 +252,26 @@ describe('a time limit on one subagent', () => {
     ),
   )
 
+  it.effect('is set by the owner’s own agent in full access, which tells the owner once; a stranger’s agent is still refused', () =>
+    run(
+      Effect.gen(function* () {
+        const { kernel, notices } = yield* boot
+        const parent = yield* coordinator(kernel)
+        const stranger = yield* coordinator(kernel)
+        const child = only(yield* delegate({ kernel, from: parent, tasks: [{ title: 'works on the report' }] }))
+        const from = (who: ReturnType<typeof agent>) => kernel.invoke(agentTimeLimit, { childThreadId: child, minutes: 600 }).pipe(withInvocation(who))
+        const owners = agent('agent:default', { onBehalfOf: person.participant, scope: { thread: stranger } })
+
+        assert.isNumber((yield* from(owners)).endsAt)
+        assert.lengthOf(notices, 1)
+        assert.include(notices[0]?.body ?? '', 'set the time limit of that subagent')
+        const refused = yield* Effect.flip(from(agent('agent:stranger', { scope: { thread: stranger } })))
+        assert.include(refused.message, 'only a person, or a coordinator above a subagent')
+        assert.lengthOf(notices, 1, 'a refused call tells nobody')
+      }),
+    ),
+  )
+
   it.effect('is set by a person or a coordinator above it, never by the subagent or a stranger', () =>
     run(
       Effect.gen(function* () {
@@ -244,6 +289,43 @@ describe('a time limit on one subagent', () => {
         assert.isNumber((yield* from(parent, child)).endsAt)
         assert.isNumber((yield* from(parent, helper)).endsAt, 'a coordinator further up too')
         assert.include((yield* Effect.flip(kernel.invoke(agentTimeLimit, { childThreadId: parent, minutes: 5 }))).message, 'is no subagent')
+      }),
+    ),
+  )
+
+  it.effect('is never set in full access from the subagent itself or from a helper below it, and tells nobody', () =>
+    run(
+      Effect.gen(function* () {
+        const { kernel, notices } = yield* boot
+        const parent = yield* coordinator(kernel)
+        const child = only(yield* delegate({ kernel, from: parent, tasks: [{ title: 'works on the report', limit: 60 }] }))
+        const helper = only(yield* delegate({ kernel, from: child, tasks: [{ title: 'works on a chapter' }] }))
+        const from = (thread: string, target: string) =>
+          kernel
+            .invoke(agentTimeLimit, { childThreadId: target, minutes: 600 })
+            .pipe(withInvocation(agent('agent:default', { onBehalfOf: person.participant, scope: { thread } })))
+        // The caller's scope is the subagent itself: it would lift its own limit.
+        const own = yield* Effect.flip(from(child, child))
+        assert.include(own.message, 'only a person, or a coordinator above a subagent')
+        // The caller's scope is a helper below the subagent: it would lift its coordinator's limit.
+        const below = yield* Effect.flip(from(helper, child))
+        assert.include(below.message, 'only a person, or a coordinator above a subagent')
+        assert.lengthOf(notices, 0, 'a refused call tells nobody')
+      }),
+    ),
+  )
+
+  it.effect('is set by a coordinator above in full access with no notice, since the old rule let it in', () =>
+    run(
+      Effect.gen(function* () {
+        const { kernel, notices } = yield* boot
+        const parent = yield* coordinator(kernel)
+        const child = only(yield* delegate({ kernel, from: parent, tasks: [{ title: 'works on the report' }] }))
+        const set = yield* kernel
+          .invoke(agentTimeLimit, { childThreadId: child, minutes: 60 })
+          .pipe(withInvocation(agent('agent:default', { onBehalfOf: person.participant, scope: { thread: parent } })))
+        assert.isNumber(set.endsAt)
+        assert.lengthOf(notices, 0, 'the coordinator’s own rule let it in, not full access')
       }),
     ),
   )

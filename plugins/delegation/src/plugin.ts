@@ -53,6 +53,7 @@ import { TimeLimits } from './time-limit.ts'
 import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import { escapeHarnessTags } from '@notrecode/runtime-contracts/harness-tags'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
+import { PersonGate, type PersonGateStep } from '@notrecode/runtime-contracts/person-only'
 import { SpentChildren } from './spent-children.ts'
 import {
   type AccountLimit,
@@ -2089,6 +2090,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       const timeLimits = new TimeLimits({ sql, byChild, starting, storage, lastAnswer, deliver, wakeReader, callerRunId })
 
+      const timeLimitStep: PersonGateStep = {
+        operation: agentTimeLimit.id,
+        step: 'set the time limit of that subagent, or take it away',
+        undo: 'set it again with `minutes` (null takes it away), or let the subagent run on',
+      }
+
       const timeLimit = Effect.fn('agent time limit')(function* (input: typeof agentTimeLimit.input.Type) {
         const invocation = yield* CurrentInvocation
         const found = yield* byChild(input.childThreadId)
@@ -2096,7 +2103,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return yield* new DelegationRefused({ message: `${input.childThreadId} is no subagent`, hint: 'List them with agent.children.' })
         const { above, stopping } = yield* timeLimits.stoppingAbove(input.childThreadId)
         const caller = invocation.scope.thread
-        if (!(yield* callerIsPerson) && (caller === undefined || !above.includes(caller)))
+        const person = yield* callerIsPerson
+        // A coordinator above the subagent sets its limit by the old rule: no notice.
+        const coordinator = caller !== undefined && above.includes(caller)
+        // A caller that is the subagent itself, or sits below it, never sets its own limit or a coordinator's.
+        const callerBelow =
+          caller !== undefined && (caller === input.childThreadId || (yield* timeLimits.stoppingAbove(caller)).above.includes(input.childThreadId))
+        // The owner's own agent in full access sets one too, and the owner is told (`PersonGate`): only when that access let the call in.
+        const byAccess = !person && !coordinator && !callerBelow && (yield* PersonGate.decides) === 'full-access'
+        if (!person && !coordinator && !byAccess)
           return yield* new DelegationRefused({
             message: 'only a person, or a coordinator above a subagent, sets its time limit',
             hint: 'Tell your coordinator how much longer you need.',
@@ -2117,6 +2132,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             message: 'this subagent is being stopped at its time limit',
             hint: 'Send it a message once it stopped: it goes on then.',
           })
+        if (byAccess) yield* PersonGate.tell(timeLimitStep)
 
         return { childThreadId: input.childThreadId, endsAt: changed.endsAt }
       })
