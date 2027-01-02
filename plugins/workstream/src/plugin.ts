@@ -762,9 +762,6 @@ const askWith = (ask: AskLine, field: string, value: string | null): AskLine | u
   return undefined
 }
 
-/** How long a link waits for main's work files before it answers that it did not check them. */
-const trunkReadLimit = '3 seconds'
-
 /**
  * The workstream plugin: recap and changelog from landed revisions, the shared check, and a thread's links to work nodes
  * with their context-column card. Reads the repository with jj, read-only; the links live in the entry point's SQLite.
@@ -1235,7 +1232,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const here = nodesOf(own, now)
           const behind = ids.some(id => !here.has(id)) && (yield* WorkstreamRepo.canonicalRoot(root)).jj
           // jj waits on a lock behind every other agent: the read goes on for the next caller, this one is answered.
-          const read = behind ? yield* Effect.option(WorkstreamRepo.trunkFiles({ root, roots, unmoved }).pipe(Effect.timeout(trunkReadLimit))) : Option.some([])
+          const read = behind
+            ? yield* Effect.option(WorkstreamRepo.trunkFiles({ root, roots, unmoved }).pipe(Effect.timeout(WorkstreamRepo.trunkReadLimit)))
+            : Option.some([])
           const main = Option.getOrElse(read, () => [])
           const there = nodesOf(main, now)
 
@@ -1606,11 +1605,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         })
 
-      /** What one project's rows are made of: its working copy's work files and its revisions; a failure names the project instead of failing the board. */
+      /** What one project's rows are made of: the work files at main and its revisions; a failure names the project instead of failing the board. */
       const loadBoardSource = (input: BoardSourceInput) =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const sources = yield* askSources(input.root)
+          const atMain = yield* WorkstreamRepo.boardFiles({ root: input.root, jj: input.jj, roots, unmoved })
+          const sources = [...atMain.files, ...(yield* capturedSources(input.root))]
           const files = workFiles(sources)
           const captured = yield* capturedPath(input.root)
           // The captured file lives outside the checkout, so trunk never annotates it: its own last write dates its asks.
@@ -1634,7 +1634,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return {
             root: input.root,
             // The plans' rows stand when the captured asks cannot be read; the error says which line hides them.
-            error: sources.filter(source => source.path === captured).map(source => WorkstreamMarkdown.unreadable(source))[0] ?? held.error ?? found.error,
+            error:
+              sources.filter(source => source.path === captured).map(source => WorkstreamMarkdown.unreadable(source))[0] ??
+              atMain.error ??
+              held.error ??
+              found.error,
             files,
             revisions: heldValue.revisions,
             written,

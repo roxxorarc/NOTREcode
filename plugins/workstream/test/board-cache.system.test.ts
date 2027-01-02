@@ -183,8 +183,11 @@ describe('the board reads its trunk revisions incrementally', () => {
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([workstreamPlugin()])
           const short = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provideService(HostLifetime, { submitOnly: true }))
-          // The plan holds the item the commit will mark built; a commit alone names no row.
+          // The plan holds the item the commit will mark built; a commit alone names no row. The board reads the plans at
+          // main, so the line lands before the first read, which is then up to date at the seeded head.
           yield* scratch.board([boardItem(0), '- [ ] a queued item ^dddd0003'])
+          yield* scratch.jj('commit', '-m', 'docs(board): a queued item')
+          yield* scratch.jj('bookmark', 'set', 'main', '-r', '@-')
           const input = { roots: [scratch.root], since: windowStart, changelog: false }
           yield* short(kernel.invoke(workstreamBoard, input))
           // Work recorded in a second workspace moves the shared heads; the short call asks for no waitMs at all.
@@ -238,11 +241,15 @@ describe('the board reads its trunk revisions incrementally', () => {
           assert.strictEqual(again.spawns, 0, 'nothing moved, so jj has nothing new to say')
           assert.deepStrictEqual(again.value.rows, settled.value.rows)
 
-          // An edit jj has not recorded: the work files are read from disk, so the board has it, still without jj.
-          yield* scratch.board([boardItem(0), '- [ ] an unrecorded item ^dddd0002'])
-          const edited = yield* read
-          assert.isTrue(edited.value.rows.some(row => row.id === 'dddd0002'))
-          assert.strictEqual(edited.spawns, 0)
+          // A plan line that lands: the board reads the work files at main, so a line shows once it is committed onto trunk.
+          yield* scratch.board([boardItem(0), '- [ ] a landed item ^dddd0002'])
+          yield* scratch.jj('commit', '-m', 'docs(board): the item lands')
+          yield* scratch.jj('bookmark', 'set', 'main', '-r', '@-')
+          const landed = yield* read
+          assert.isTrue(
+            landed.value.rows.some(row => row.id === 'dddd0002'),
+            'the line that landed is on the board',
+          )
 
           // Work recorded in a second workspace of the repository, off trunk: its operation moves the shared heads.
           const second = path.join(yield* fs.makeTempDirectoryScoped(), 'second')
@@ -368,7 +375,9 @@ describe('the board reads its trunk revisions incrementally', () => {
     60_000,
   )
 
-  it.effect(
+  // Live clock, as the test below: the board waits `trunkReadLimit` for a main that answers nothing, and a clock that never
+  // advances would hold that wait forever instead of seeing the checkout's own files answer after it.
+  it.live(
     'after a restart the board answers from its kept rows at once while jj is silent, and a plan edit shows',
     () =>
       Effect.gen(function* () {
