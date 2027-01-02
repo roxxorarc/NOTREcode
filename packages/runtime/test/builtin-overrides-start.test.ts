@@ -83,18 +83,38 @@ const recordOf = (options: { readonly home: string; readonly directory: string }
 const markOf = (home: string) => `${home}/plugin-trying/note.json`
 
 /**
- * The mark after the clock stepped past `was`, one renewal at a time: a renewal registers its first wait on the test's
- * clock, so stepping the clock once per interval is what a lease that moved answers, never a race with a fork's first turn.
+ * How long a renewal's write may take to land before the wait gives up: on the real clock, wide enough for a loaded host
+ * and short enough that a start which really stopped renewing fails the test by that name rather than as a timeout.
+ */
+const landWithin = Duration.seconds(2)
+
+/** Said while the renewal the clock step woke has not written the mark: a write that lands between two reads, not late. */
+const notWrittenYet = 'not written yet'
+
+/**
+ * The mark after the clock stepped past `was`: the step wakes the renewal's wait, and the renewal then writes a real file.
+ * `TestClock.adjust` ends when the woken fiber suspends, and a file write suspends too, so the step returns while that
+ * write is still on the way — a loaded host lands it after the read that follows, and four steps can all run out before it
+ * does. The wait therefore ends on the file itself, once its lease moved past `was`, and never on a count of clock steps:
+ * the mark is asked again on the real clock the renewal itself writes by. A start that really stopped renewing leaves the
+ * lease where it was, which ends the test with its reason once `landWithin` is gone.
  */
 const renewedPast = (file: string, was: number) =>
   Effect.gen(function* () {
-    let lease = yield* leaseOf(file)
-    for (let stepped = 0; stepped < 4 && (lease.until ?? 0) <= was; stepped += 1) {
-      yield* TestClock.adjust(Duration.millis(5_000))
-      lease = yield* leaseOf(file)
-    }
+    yield* TestClock.adjust(Duration.millis(5_000))
 
-    return lease
+    return yield* leaseOf(file).pipe(
+      Effect.filterOrFail(
+        lease => (lease.until ?? 0) > was,
+        () => notWrittenYet,
+      ),
+      Effect.retry({ schedule: Schedule.spaced(Duration.millis(5)), while: reason => reason === notWrittenYet }),
+      Effect.timeoutOrElse({
+        duration: landWithin,
+        orElse: () => Effect.die(`no renewal wrote ${file} past ${was} within ${Duration.toMillis(landWithin)} ms: the start that marked it stopped renewing`),
+      }),
+      TestClock.withLive,
+    )
   })
 
 /** What a mark says, read the way a boot reads it: the lease it holds to, or `null` once its start ended. */
@@ -176,8 +196,8 @@ describe('the mark a start of an edited built-in leaves', () => {
       const marked = yield* leaseOf(mark)
       assert.strictEqual(marked.until, marked.since + 15_000, 'the mark holds a lease one start’s wait long')
       const keeping = yield* Effect.forkScoped(tried.renewing)
-      // The fiber registers its first wait on the test's clock, so the clock is stepped one interval at a time: a lease
-      // that moved is the answer this reads, never a race with the fork's first turn.
+      // The fiber registers its first wait on the test's clock, so one step is what asks it for a renewal: `renewedPast`
+      // then waits for that renewal's write to land, never for the count of steps a loaded host runs out of.
       const renewed = yield* renewedPast(mark, marked.until ?? 0)
       assert.isAbove(renewed.until ?? 0, marked.until ?? 0, 'a start still going says so, however long its setups take')
       // Every setup of the copy answered: the mark is gone, and the renewal that would bring it back is interrupted first.
