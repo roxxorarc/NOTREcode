@@ -79,7 +79,7 @@ export const processesBand = {
   title: 'Processes',
   rank: 50,
   query: { operation: 'processes.list', input: { thread: '{threadId}' }, watch: 'processes.watch' },
-  live: [{ where: { field: 'status', equals: 'running' }, text: ['{count|plural:process|processes} running'] }],
+  live: [{ where: { field: 'status', equals: 'running' }, unless: { field: 'terminal', equals: true }, text: ['{count|plural:process|processes} running'] }],
 } satisfies UiContribution
 
 /**

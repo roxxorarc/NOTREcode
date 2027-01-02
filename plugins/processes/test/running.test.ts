@@ -3,12 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { ThreadBands } from '@notrecode/runtime-contracts/thread-bands'
 import { emptyFacts, threadsFacts } from '@notrecode/threads/facts'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type Process, processesList, processesRunning } from '../src/contracts.ts'
 import { heldCounts } from '../src/running.ts'
 import { threadFactsContribution } from '../src/thread-facts.ts'
+import { processesBand } from '../src/ui-metadata.ts'
 
 const record = (name: string, fields: Partial<Process> = {}): Process => ({
   name,
@@ -122,4 +124,10 @@ describe('the jobs each thread runs', () => {
       assert.strictEqual(lists, 0)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it('the folded processes band leaves out running terminal shells, matching the unfolded process rows', () => {
+    assert.isNull(ThreadBands.view(processesBand, [record('shell', { terminal: true })]))
+    assert.strictEqual(ThreadBands.view(processesBand, [record('shell', { terminal: true }), record('web')])?.text, '1 process running')
+    assert.strictEqual(ThreadBands.view(processesBand, [record('web'), record('api'), record('shell', { terminal: true })])?.text, '2 processes running')
+  })
 })
