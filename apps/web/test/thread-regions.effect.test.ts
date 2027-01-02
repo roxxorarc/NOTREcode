@@ -29,7 +29,7 @@ const regions = {
   'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status', 'core:messages'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
-  'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
+  'thread.composer.dock': ['core:live', 'core:queue', 'core:scheduled', 'core:context'],
   'thread.composer.working': [],
   'thread.composer.meter': ['core:folder', 'core:quota'],
   'thread.composer.binder': [],
@@ -46,9 +46,13 @@ const draftBody = ['core:landing', 'core:onboarding']
 /** One region's core items in the panel of `threadId`: `''` is a new thread's page. */
 const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => {
   // An open thread on a wide page keeps its folder and auto-retry on the meter line, out of the card's row.
-  if (threadId !== '') return name === 'thread.composer.start' ? regions[name].filter(id => !onMeter.has(id)) : regions[name]
+  if (threadId !== '' && name === 'thread.composer.start') return regions[name].filter(id => !onMeter.has(id))
+  // The part of the dock that never folds, with the scheduled messages, is drawn above the part that does.
+  if (threadId !== '') return name === 'thread.composer.dock' ? ['core:scheduled', ...regions[name].filter(id => id !== 'core:scheduled')] : regions[name]
   if (name === 'thread.composer.meter') return []
-  return name === 'thread.body' ? draftBody : regions[name].filter(id => id !== 'core:status' && id !== 'core:request' && id !== 'core:messages')
+  return name === 'thread.body'
+    ? draftBody
+    : regions[name].filter(id => id !== 'core:status' && id !== 'core:request' && id !== 'core:messages' && id !== 'core:scheduled')
 }
 
 /** The row's items an open thread draws on the meter line on a wide page (`threadControls`). */
@@ -77,11 +81,11 @@ const panelOf = (root: Element, threadId: string): Element | null => root.queryS
 
 const regionOf = (root: Element, threadId: string, name: Region): Element | null => panelOf(root, threadId)?.querySelector(`[data-ui-region="${name}"]`) ?? null
 
-/** One region's items, by id, in the order drawn. */
-const itemsOf = (root: Element, threadId: string, name: Region): ReadonlyArray<string | null> => {
-  const region = regionOf(root, threadId, name)
-  return region === null ? [] : [...region.children].map(item => item.getAttribute('data-ui-item'))
-}
+/** One region's items, by id, in the order drawn: those of both its parts, for one that folds (the dock). */
+const itemsOf = (root: Element, threadId: string, name: Region): ReadonlyArray<string | null> =>
+  [...(panelOf(root, threadId)?.querySelectorAll(`[data-ui-region="${name}"]`) ?? [])].flatMap(region =>
+    [...region.children].map(item => item.getAttribute('data-ui-item')),
+  )
 
 /** Every region of one panel: drawn once, each of its children an item. */
 const conform = (root: Element, threadId: string) => {
@@ -257,7 +261,7 @@ describe('the thread panel’s region items as data', () => {
       ['thread.composer.end', [100, 400, 500]],
       // The auto-retry chip sits between plan mode and the folder chip, closer to plan; Your messages is the row's last item.
       ['thread.composer.start', [100, 200, 250, 300, 350, 400]],
-      ['thread.composer.dock', [100, 400, 500]],
+      ['thread.composer.dock', [100, 400, 450, 500]],
       // The meter line leaves 200 to the approval mode's chip, between the folder and auto-retry.
       ['thread.composer.meter', [100, 300]],
       // The request the run is parked on comes before everything else on the composer.

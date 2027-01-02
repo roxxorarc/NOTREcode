@@ -25,6 +25,8 @@ interface Edited {
   readonly text: string
   readonly files: ReadonlyArray<Pending>
   readonly place: number | null
+  /** The time it was scheduled for, null when it only waited in the queue. */
+  readonly sendAt: number | null
 }
 
 /** What a send did: whether the message went, and which posted message the running turn holds when it joined one. */
@@ -88,7 +90,7 @@ const runQueueChange = (
         ),
         (files): Changed => ({
           ...done,
-          edited: action === 'Edit' ? { text: removed.text, files, place } : { text: '', files, place: null },
+          edited: action === 'Edit' ? { text: removed.text, files, place, sendAt: removed.sendAt } : { text: '', files, place: null, sendAt: null },
         }),
       )
     })

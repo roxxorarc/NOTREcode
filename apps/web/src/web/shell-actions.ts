@@ -1797,6 +1797,34 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         : [],
   }),
   action({
+    name: 'composer.sendlater',
+    // It empties the message box (words and files) into the thread's scheduled messages: it needs one of them.
+    affects: [WebPaths.composer, WebPaths.attachments],
+    when: WebWhen.focused,
+    title: 'Send later…',
+    description:
+      "Schedules the focused thread's message box, its files included, to be sent once at `sendAt` (epoch milliseconds, in the future); without `sendAt` it opens the dialog that asks for the time (Cmd/Ctrl+Shift+Enter, Send later… in the composer's menu). The message waits above the composer, where it can be edited, sent now or cancelled. Run only when the user asked.",
+    input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))), sendAt: Schema.optionalKey(Schema.Finite) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const view = thread.threadView
+      if (view.threadId === '') return 'This thread does not exist yet: send its first message now, then schedule the next ones.'
+      if (!ThreadViewPart.mayQueue(view)) return 'You may not send messages on this thread: ask its owner for the right to.'
+      const draft = call.input.text ?? view.draft
+      if (draft.trim() === '' && view.pending.length === 0) return 'The message box is empty: write the message first, then choose when to send it.'
+      const { sendAt } = call.input
+      const typed = call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]
+      if (sendAt !== undefined) return toThreadView(call, [...typed, ThreadViewMessage.SubmittedLater({ sendAt })])
+      const opened = toThreadPanel(call, () => ThreadPanelMessage.OpenedSendLater())
+      return typeof opened === 'string' ? opened : [...toThreadView(call, typed), ...opened]
+    },
+    palette: query =>
+      query.canSend && query.threadId !== ''
+        ? [{ label: 'Send later…', icon: 'clock', keywords: 'schedule message time tomorrow', input: {}, contextual: true }]
+        : [],
+  }),
+  action({
     name: 'composer.pickfiles',
     affects: [WebPaths.attachments],
     when: WebWhen.focused,

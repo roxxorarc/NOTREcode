@@ -30,6 +30,7 @@ import { TimelineRead } from '@notrecode/threads/timeline'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { QueueChange, queueVersion, sendsQueued } from '@notrecode/threads/web/queue-change'
+import { ScheduledMessages } from '@notrecode/threads/web/scheduled-messages'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
 import { pageThreadViews, type QueueEvent } from '@notrecode/web-plugin/thread-views'
@@ -78,6 +79,7 @@ const CloudAdd = pagePart('CloudAdd', () => import('./cloud-add-part.ts').then(m
 const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
 const TurnRail = pagePart('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
 const MessageList = pagePart('MessageList', () => import('@notrecode/threads/web/message-list-component').then(module => module.MessageList))
+const SendLater = pagePart('SendLater', () => import('./send-later.ts').then(module => module.SendLater))
 const ThreadPicker = pagePart('ThreadPicker', () => import('@notrecode/web-plugin/thread-picker').then(module => module.ThreadPicker))
 // The buttons on the composer's edge, with what reads the bands: drawn only for a reader back in the messages.
 const ThreadEdge = pagePart('ThreadEdge', () => import('./thread-edge.ts').then(module => module.ThreadEdge))
@@ -242,6 +244,8 @@ export const ThreadPanelModel = Schema.Struct({
   titleDraft: Schema.NullOr(Schema.Struct({ value: Schema.String, opened: Schema.String })),
   /** The queued message whose Move to thread… picker is open, or null. */
   queuePicking: Schema.NullOr(Schema.String),
+  /** The Send later dialog is open. */
+  sendingLater: Schema.Boolean,
   /**
    * Which composer the panel holds: the next one with each other thread it is asked to show (`showThread`), the same one
    * when its new thread gets an id, so the field keeps its focus, caret and Undo history through the first send.
@@ -311,13 +315,21 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   StartedQueuePick: { id: Schema.String },
   /** The picker closed without a pick. */
   ClosedQueuePick: {},
+  /** Send later… (`page.composer.sendlater`): the dialog that asks when opens. */
+  OpenedSendLater: {},
+  /** The dialog closed without a time. */
+  ClosedSendLater: {},
+  /** A time was chosen: the message in the box is scheduled for it. */
+  PickedSendLater: { sendAt: Schema.Number },
   /**
    * The queue changed, or why not; `edited` is what an edit took out (its words, its files and its place), for the composer, and
    * `sending` the row a Send now was pressed on, with what the send did.
    */
   QueueChanged: {
     error: Schema.String,
-    edited: Schema.NullOr(Schema.Struct({ text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) })),
+    edited: Schema.NullOr(
+      Schema.Struct({ text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int), sendAt: Schema.NullOr(Schema.Number) }),
+    ),
     sent: Schema.NullOr(Schema.Struct({ sent: Schema.Boolean, posted: Schema.NullOr(Schema.String) })),
     sending: Schema.NullOr(Schema.String),
   },
@@ -717,6 +729,7 @@ const init = (): ThreadPanelStep => {
       contextShown: true,
       titleDraft: null,
       queuePicking: null,
+      sendingLater: false,
       composerMount: 0,
       status: { open: false, opener: '' },
       newPageHeading: false,
@@ -930,6 +943,16 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
           },
     StartedQueuePick: (message): ThreadPanelStep => ({ model: { ...model, queuePicking: message.id }, commands: [] }),
     ClosedQueuePick: (): ThreadPanelStep => ({ model: { ...model, queuePicking: null }, commands: [] }),
+    OpenedSendLater: (): ThreadPanelStep => ({ model: { ...model, sendingLater: true }, commands: [] }),
+    ClosedSendLater: (): ThreadPanelStep => ({
+      model: { ...model, sendingLater: false },
+      commands: [FocusDraft.make({ elementId: scopedId('message-draft') })],
+    }),
+    PickedSendLater: ({ sendAt }): ThreadPanelStep => {
+      const next = { ...model, sendingLater: false }
+      const step = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.SubmittedLater({ sendAt })))
+      return { model: step.model, commands: [...step.commands, FocusDraft.make({ elementId: scopedId('message-draft') })] }
+    },
     // A Send now answers in its own row, as it does under a sent message. Any other failed change says why where a failed
     // send does; an edit puts the words and the files back in the composer.
     QueueChanged: (message): ThreadPanelStep => {
@@ -1041,7 +1064,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
 /** What the queue card's own rows and its Send all ask of the thread view. */
 const queueMessage = (event: Extract<QueueEvent, { readonly _tag: 'Read' | 'SendAgain' | 'TakeBack' | 'Discard' | 'SendAll' | 'OpenImages' }>) =>
   Match.valueTags(event, {
-    Read: ({ ids, sendable, grouped }) => ThreadViewMessage.ReadQueue({ ids, sendable, ...(grouped ? { grouped: true } : {}) }),
+    Read: ({ ids, sendable, scheduled, grouped }) => ThreadViewMessage.ReadQueue({ ids, sendable, scheduled, ...(grouped ? { grouped: true } : {}) }),
     SendAgain: ({ id }) => ThreadViewMessage.QueuedAgain({ id }),
     TakeBack: ({ id }) => ThreadViewMessage.TookBack({ id }),
     Discard: ({ id }) => ThreadViewMessage.DiscardedQueued({ id }),
@@ -1202,6 +1225,7 @@ export const showThread = (
     dropping: false,
     titleDraft: null,
     queuePicking: null,
+    sendingLater: false,
     composerMount: thread.threadId === model.threadView.threadId ? model.composerMount : model.composerMount + 1,
     // The same thread shown again (a page settling on its link) keeps Status as the person left it.
     status: thread.threadId === model.threadView.threadId ? model.status : { open: false, opener: '' },
@@ -2757,7 +2781,40 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             .attr('data-part', 'composer-dock')
                             // A wheel over a question card that has nothing to scroll scrolls the messages (`dock-wheel.ts`).
                             .onMount(DockWheel({}).pipe(Mount.map(() => Component.noop)))
-                            .children(inputs.region(ThreadRegions.composerDock, {}, undefined, false)),
+                            .children(
+                              inputs.region(
+                                ThreadRegions.composerDock,
+                                {
+                                  'core:scheduled': () => {
+                                    const view = model.threadView
+                                    if (!ThreadAccess.may(view.rights, 'queue')) return null
+                                    const own = (message: ThreadViewMessage) => inputs.wrap(ThreadPanelMessage.GotThreadViewMessage({ message }))
+                                    return ScheduledMessages.card(h, {
+                                      key: `scheduled:${inputs.panel}:${view.threadId}`,
+                                      rows: view.scheduled,
+                                      pending: ThreadViewPart.ownQueuing(view).map(entry => ({ ...entry, uploading: ThreadViewPart.uploadOf(view, entry) })),
+                                      sends: view.steers,
+                                      maySend: ThreadAccess.may(view.rights, 'steer'),
+                                      onChange: (id, change) => inputs.wrap(ThreadPanelMessage.ChangedQueue({ id, change })),
+                                      onAgain: id => own(ThreadViewMessage.QueuedAgain({ id })),
+                                      onTakeBack: id => own(ThreadViewMessage.TookBack({ id })),
+                                      onDiscard: id => own(ThreadViewMessage.DiscardedQueued({ id })),
+                                    })
+                                  },
+                                },
+                                undefined,
+                                false,
+                              ),
+                            ),
+                          model.sendingLater &&
+                            SendLater(h, {
+                              key: `send-later:${inputs.panel}:${model.threadView.threadId}`,
+                              props: { id: scopedId('send-later'), at: model.threadView.laterAt },
+                              onEmit: {
+                                Picked: ({ sendAt }) => inputs.wrap(ThreadPanelMessage.PickedSendLater({ sendAt })),
+                                Closed: () => inputs.wrap(ThreadPanelMessage.ClosedSendLater()),
+                              },
+                            }),
                           h.div
                             .class(styles.statusScrim)
                             .attr('data-part', 'thread-status-scrim')
@@ -2823,14 +2880,17 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                           version,
                                           busy: view.busy,
                                           paused: queuePausedBy(model.runControl.state),
-                                          pending: ThreadViewPart.ownQueuing(view).map(entry => ({
-                                            id: entry.id,
-                                            text: entry.text,
-                                            state: entry.state,
-                                            uploading: ThreadViewPart.uploadOf(view, entry),
-                                            kept: entry.kept,
-                                            lost: entry.lost,
-                                          })),
+                                          // A scheduled one is on its own card.
+                                          pending: ThreadViewPart.ownQueuing(view)
+                                            .filter(entry => entry.sendAt === null)
+                                            .map(entry => ({
+                                              id: entry.id,
+                                              text: entry.text,
+                                              state: entry.state,
+                                              uploading: ThreadViewPart.uploadOf(view, entry),
+                                              kept: entry.kept,
+                                              lost: entry.lost,
+                                            })),
                                           sends,
                                           sendingAll: view.sendingAll,
                                           landed: landedNow(view),

@@ -717,6 +717,17 @@ describe('timeline model changes', () => {
     )
   })
 
+  it('says a scheduled message went late, beside the words the person wrote', () => {
+    const at = 10 * 3_600_000
+    const late = (sendAt: number) => ({ _tag: 'Extension' as const, kind: 'agent.scheduled-late', data: { sendAt } })
+    const drawn = rows(input({ messages: [{ ...message(1, me, [{ _tag: 'Text', text: 'Good morning' }, late(at - 3_600_000)]), at }] }))
+    assert.deepStrictEqual(
+      drawn.map(item => item._tag),
+      ['User', 'Notice'],
+    )
+    assert.match(drawn.flatMap(item => (item._tag === 'Notice' ? [item.text] : [])).join(''), /^Sent late: it was scheduled for [^,]+$/u)
+  })
+
   it('draws the line about a cut-off turn as a notice', () => {
     const messages = [message(1, me, [{ _tag: 'Text', text: 'Hi' }]), message(2, agent, [{ _tag: 'Extension', kind: 'agent.cut-off', data: { runId: 'r1' } }])]
     assert.deepStrictEqual(

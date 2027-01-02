@@ -15,9 +15,12 @@ import { Schema } from 'effect'
  * but before its turn was known to start. Nothing is re-sent on its own from `failed` or `uncertain`: Send now or Remove.
  * A refusal that passes on its own (the server restarting) leaves the row `queued` with `retryAt`: it tries again by
  * itself, with growing waits, and is `failed` once they run out.
+ *
+ * A `scheduled` row waits for the time its sender chose (`sendAt`), not for a turn. When that time comes it joins the
+ * queue as if its sender had just added it; Send now sends it at once, and Remove cancels it.
  */
 
-export const QueuedState = Schema.Literals(['queued', 'sending', 'failed', 'uncertain'])
+export const QueuedState = Schema.Literals(['queued', 'sending', 'failed', 'uncertain', 'scheduled'])
 export type QueuedState = typeof QueuedState.Type
 
 export const QueuedMessage = Schema.Struct({
@@ -40,6 +43,8 @@ export const QueuedMessage = Schema.Struct({
   grouped: Schema.optionalKey(Schema.Boolean),
   /** When a message refused for now sends itself again (ms since the epoch); null otherwise. */
   retryAt: Schema.NullOr(Schema.Number),
+  /** When a `scheduled` message is sent (ms since the epoch); null otherwise. */
+  sendAt: Schema.NullOr(Schema.Finite),
   /** Its message is already in the thread and only its turn did not start: sending it again never posts it twice. */
   posted: Schema.Boolean,
 })
@@ -72,7 +77,7 @@ export const agentQueueList = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    "The thread's queued messages in the order they are sent after the turn that runs now completes: a person's first, one per turn, then the automatic ones, together. Read-only.",
+    "The thread's queued messages in the order they are sent after the turn that runs now completes: a person's first, one per turn, then the automatic ones, together. A `scheduled` message waits for its own time (`sendAt`) instead. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose queue is read.' }) }),
   output: Schema.Struct({
     messages: Schema.Array(QueuedMessage),
@@ -104,7 +109,7 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or was cut off (a restart, a closed session) and its old process is proven gone. A person's message goes before the agents' mails and automatic reminders that wait, in a turn of its own; those are read by one turn. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). Runs only when the person asked.",
+    "Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or was cut off (a restart, a closed session) and its old process is proven gone. A person's message goes before the agents' mails and automatic reminders that wait, in a turn of its own; those are read by one turn. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). With `sendAt` it waits as `scheduled` until that time, then joins the queue the same way. Runs only when the person asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
@@ -126,6 +131,12 @@ export const agentQueueAdd = defineOperation({
       Schema.Int.annotate({
         description:
           'Where the message stood before it was taken out to be edited (`place` of agent.queue.remove): it goes back there, between the same neighbours, also when messages ahead of it left meanwhile. Without it, a message of a person goes last among theirs, before the waiting mails.',
+      }),
+    ),
+    sendAt: Schema.optionalKey(
+      Schema.Finite.annotate({
+        description:
+          'When a person wants the message sent, in ms since the epoch: it is stored as `scheduled` and sent once as them at that time, also with every page closed. When no server ran at that time it is sent at the next start and says it is late. A time that has passed is refused.',
       }),
     ),
     steers: Schema.optionalKey(
@@ -160,7 +171,7 @@ export const agentQueueRemove = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Removes one queued message before it is sent and answers it (`removed`), so an edit can put its text back in the composer, with the `place` it had, which agent.queue.add takes to put the edited message back there; both are null when it was already sent or removed. Runs only when the person asked.',
+    'Removes one queued message before it is sent and answers it (`removed`), so an edit can put its text back in the composer, with the `place` it had, which agent.queue.add takes to put the edited message back there; both are null when it was already sent or removed, and `place` for a scheduled message, which this cancels. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
     id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
@@ -189,7 +200,7 @@ export const agentQueueTransfer = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Moves one queued message to another thread (`toThreadId`), keeping its text, attachments and sender; `moved: null` when it was already sent or removed. A busy thread gets it last in its queue (`drafted: false`); an idle thread gets it in its composer draft (`drafted: true`) and nothing runs until the person sends. Runs only when the person asked.',
+    'Moves one queued message to another thread (`toThreadId`), keeping its text, attachments and sender (a scheduled one is refused); `moved: null` when it was already sent or removed. A busy thread gets it last in its queue (`drafted: false`); an idle thread gets it in its composer draft (`drafted: true`) and nothing runs until the person sends. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
     id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
@@ -204,7 +215,7 @@ export const agentQueueSend = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Sends one queued message now instead of waiting: as a steer the running turn reads at its next step, or as a new turn when none runs. The message goes whole, with its pictures, files and annotations. A running turn that reads none until it ends (some external CLI turns) refuses it, and it keeps its place as `queued`: the completion of that turn sends it, and after a stop or a failure Send now does. `sent: null` when it was already sent or removed; `sent.messageId` names the posted message a running turn holds, which agent.steer.deliver delivers at once. Runs only when the person asked.',
+    'Sends one queued or scheduled message now instead of waiting: as a steer the running turn reads at its next step, or as a new turn when none runs. The message goes whole, with its pictures, files and annotations. A running turn that reads none until it ends (some external CLI turns) refuses it, and it keeps its place as `queued`: the completion of that turn sends it, and after a stop or a failure Send now does. `sent: null` when it was already sent or removed; `sent.messageId` names the posted message a running turn holds, which agent.steer.deliver delivers at once. Runs only when the person asked.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id holding the queued message.' }),
     id: Schema.String.annotate({ description: 'Queued message id, as agent.queue.list prints it.' }),
@@ -218,7 +229,7 @@ export const agentQueueSendAll = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Merge all (mode next) sends the waiting messages together in the next turn, each with its own attachments. Later arrivals stay separate. Split (mode split) gives each message its own turn. By default sends every `queued` message of a thread now, first to last, each whole with its pictures, files and annotations and each as its own message: the running turn reads them at its next step; with no turn running the first one starts a turn and the others join it. It stops at the first message that does not go (`stopped` says which and why: a turn that reads nothing until it ends, or a refusal); that one and those after it keep their places. `failed` and `uncertain` messages are left alone. A call while the thread's queue is already being sent sends nothing. Runs only when the person asked.",
+    "Merge all (mode next) sends the waiting messages together in the next turn, each with its own attachments. Later arrivals stay separate. Split (mode split) gives each message its own turn. By default sends every `queued` message of a thread now, first to last, each whole with its pictures, files and annotations and each as its own message: the running turn reads them at its next step; with no turn running the first one starts a turn and the others join it. It stops at the first message that does not go (`stopped` says which and why: a turn that reads nothing until it ends, or a refusal); that one and those after it keep their places. `failed`, `uncertain` and `scheduled` messages are left alone. A call while the thread's queue is already being sent sends nothing. Runs only when the person asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose whole queue is sent.' }),
     mode: Schema.optionalKey(Schema.Literals(['next', 'split']).annotate({ description: 'Merge all (next) or Split (split). Omit to send now.' })),

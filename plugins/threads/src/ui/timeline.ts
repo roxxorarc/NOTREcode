@@ -6,6 +6,7 @@ import { Interrupts, interruptPartKind } from '../interrupts.ts'
 import { ModelChanges, modelChangePartKind } from '../model-changes.ts'
 import { Quote, Quotes } from '../quotes.ts'
 import { RemoteStalls, remoteStallPartKind } from '../remote-stalls.ts'
+import { ScheduledLates } from '../scheduled-late.ts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { withoutRepeats } from '../message-repeats.ts'
 import { ToolNames } from '../tool-names.ts'
@@ -771,6 +772,8 @@ const postedRows = (input: PostedInput) => {
           ...(isHuman ? {} : { named: namedMediaOf(message) }),
         })
       }
+      const late = ScheduledLates.lineOf(message)
+      if (late !== undefined) items.push({ _tag: 'Notice', key: `late:${key}`, text: late })
       continue
     }
     const anchor = anchorOf(message)

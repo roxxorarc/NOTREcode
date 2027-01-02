@@ -85,6 +85,7 @@ import { MessageWindow, windowLimit } from './message-window.ts'
 import { scrollMotion } from './scroll-motion.ts'
 import { QueueEntry, QueueOutbox } from './queue-outbox.ts'
 import { makeSteerOutbox } from './steer-outbox.ts'
+import { ScheduledMessages, ScheduledRow } from './scheduled-messages.ts'
 import type { OwnCount } from './thread-line.ts'
 import { LinkedFile, PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
@@ -541,6 +542,10 @@ export const ThreadViewModel = Schema.Struct({
   /** How many of those Send all would send into the running turn, as of the same read: none once the turn refused them. */
   queueSendable: Schema.Number,
   queueGrouped: Schema.optionalKey(Schema.Boolean),
+  /** The thread's scheduled messages as the queue card read them last, the soonest first. */
+  scheduled: Schema.Array(ScheduledRow),
+  /** The time a scheduled message taken back to edit was set for: what Send later offers first. Null otherwise. */
+  laterAt: Schema.NullOr(Schema.Number),
   /**
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
@@ -987,7 +992,12 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** A keystroke from the composer field: the field already holds it, so the facts do not echo it back. */
   ComposerTyped: { value: Schema.String },
   /** A queued message taken back to edit: its words and its files return to the composer (`ImageDraft.restore`). */
-  RestoredQueued: { text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) },
+  RestoredQueued: {
+    text: Schema.String,
+    files: Schema.Array(Pending),
+    place: Schema.NullOr(Schema.Int),
+    sendAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  },
   /** The composer's Answering chip moved (`composerAnswers`): the send seat answers `as`, or sends when `''`. */
   GotAnswering: { as: Schema.String, to: Schema.optionalKey(Schema.Struct({ panel: Schema.String, question: Schema.String })) },
   /** ↑ / ↓ / Escape in the message box (`page.composer.recall`): an earlier message of the person's, or back to the empty draft. */
@@ -1186,6 +1196,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ModifierHeld: { held: Schema.Boolean },
   /** Alt+Enter or the queue button while a turn runs: send the draft as the next turn once this one completes. */
   SubmittedQueue: {},
+  /** Send later: the draft leaves the box now and is sent at `sendAt` (ms since the epoch), also when this page is closed. */
+  SubmittedLater: { sendAt: Schema.Number },
   /** The server holds the entry: it waits in the queue, or went at once when the turn had ended. */
   QueuedMessage: { threadId: Schema.String, id: Schema.String },
   /** The server refused the entry: its words and files come back to the composer. */
@@ -1212,7 +1224,12 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** That message has waited `unconfirmedAfter` for its answer. */
   SendLate: { key: Schema.String },
   /** The queue card read the stored queue again: the entries it now shows, or that went out at once, stop being pending. */
-  ReadQueue: { grouped: Schema.optionalKey(Schema.Boolean), ids: Schema.Array(Schema.String), sendable: Schema.Number },
+  ReadQueue: {
+    grouped: Schema.optionalKey(Schema.Boolean),
+    ids: Schema.Array(Schema.String),
+    sendable: Schema.Number,
+    scheduled: Schema.optionalKey(Schema.Array(ScheduledRow)),
+  },
   /** The `web.*` settings the view follows (`preferences`) now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
@@ -2539,6 +2556,8 @@ const QueueInput = Schema.Struct({
   claim: Schema.optionalKey(DraftClaim),
   /** Where the queued message this draft edits stood: it goes back there. */
   place: Schema.NullOr(Schema.Int),
+  /** When it is to be sent (`QueueEntry.sendAt`); null for the next turn. */
+  sendAt: Schema.NullOr(Schema.Number),
   /** Send again on an unconfirmed entry: only a server that says it does not have it is sent it. */
   again: Schema.optionalKey(Schema.Boolean),
   /** Edit or Delete on an unconfirmed entry: whatever its add left on the server is taken out, after that add. */
@@ -3404,6 +3423,7 @@ const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] =
   sendable: withoutSendable(model),
   guard: null,
   notice: '',
+  laterAt: null,
 })
 
 /** The composer's message as an entry of `queuing`. */
@@ -3412,6 +3432,7 @@ const entryFrom = (model: ThreadViewModel, id: string, held: QueueEntry['held'] 
   text: model.draft.trim(),
   files: model.pending,
   place: model.queuePlace,
+  sendAt: null,
   annotations: annotationsOf(model).annotations ?? [],
   person: model.me,
   at: WallClock.currentTimeMillis(),
@@ -3520,20 +3541,35 @@ const guarded = (model: ThreadViewModel, mode: typeof SteerMode.Type): ThreadVie
  * field, so what it holds now goes in order instead of being dropped, and that send keeps its own answer. Behind a send
  * that starts a turn, its thread perhaps still being made, the entry waits here (`withHeldSent`).
  */
-const queuedDraft = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
+const queuedDraft = (model: ThreadViewModel, correlationId: string, sendAt: number | null = null): ThreadViewStep => {
   const text = model.draft.trim()
   const files = model.pending
   if ((model.threadId === '' && model.sending === null) || (text === '' && files.length === 0 && !sendsAlone(model))) return only(model)
   const { key: id, returned } = namedPress(model, correlationId)
   const more = model.sending !== null
-  const held = startsTurn(model) ? 'new' : ''
-  const entry = entryFrom(model, id, held)
-  const left = more ? { ...model, draft: '', pending: [], queuePlace: null, sendable: withoutSendable(model), notice: '' } : sendingFrom(model, files, id)
+  // A scheduled message overtakes nothing, so it waits for no turn to start.
+  const held = startsTurn(model) && sendAt === null ? 'new' : ''
+  const entry = sendAt === null ? entryFrom(model, id, held) : { ...entryFrom(model, id, held), place: null, sendAt }
+  const left = more
+    ? { ...model, draft: '', pending: [], queuePlace: null, sendable: withoutSendable(model), notice: '', laterAt: null }
+    : sendingFrom(model, files, id)
   return {
     model: { ...left, returned, queuing: [...model.queuing, entry] },
     commands: held !== '' ? [] : [queueTurn(model, entry, more ? {} : claimOf(model, text))],
   }
 }
+
+/** Why Send later kept the draft: it changes nothing until what it names is over. */
+const laterRefused = {
+  preparing: 'Not scheduled: your files are still being prepared. Choose the time again once they are ready.',
+  command: 'Not scheduled: a command runs now. Send it, or write a message instead.',
+} as const
+
+/** A scheduled message taken back to edit is not sent any more: the composer says so, and Send later offers its time again. */
+const unscheduled = (sendAt: number) => ({
+  laterAt: sendAt,
+  notice: `Not scheduled any more. It was set for ${ScheduledMessages.clock(sendAt)}. Choose Send later again, or send it now.`,
+})
 
 /** `/<name> <words>` as the whole message: the name, then the words over any number of lines. */
 const typedCommandPattern = /^\/([a-z][a-z0-9-]*)\s+(\S[\s\S]*)$/u
@@ -3557,9 +3593,9 @@ const typedCommand = (model: ThreadViewModel): ThreadViewStep | undefined => {
 /** `agent.queue.add` for one entry, or what else is asked about it. */
 const queueTurn = (
   { threadId }: ThreadViewModel,
-  { id, text, files, annotations, place }: QueueEntry,
+  { id, text, files, annotations, place, sendAt }: QueueEntry,
   more: Partial<Pick<Parameters<typeof QueueTurn.make>[0], 'claim' | 'again' | 'withdraw'>>,
-) => QueueTurn.make({ threadId, id, text, files, annotations, place, ...more })
+) => QueueTurn.make({ threadId, id, text, files, annotations, place, sendAt, ...more })
 
 /** The send that is to start a turn is unanswered: a message queued now would reach an idle thread and go before it. */
 const startsTurn = (model: ThreadViewModel) => model.sending !== null && model.sending.queuing === '' && model.runId === ''
@@ -3587,7 +3623,7 @@ const ownQueuing = (model: ThreadViewModel) =>
 
 /** How many messages wait, the pressed ones no read holds yet included; undefined while neither says anything. */
 const queuedCount = (model: ThreadViewModel): number | undefined => {
-  const own = ownQueuing(model).map(entry => entry.id)
+  const own = ownQueuing(model).flatMap(entry => (entry.sendAt === null ? [entry.id] : []))
   return model.queueIds === null && own.length === 0 ? undefined : new Set([...(model.queueIds ?? []), ...own]).size
 }
 
@@ -3817,6 +3853,7 @@ const letGo = (model: ThreadViewModel, id: string, back: boolean): ThreadViewSte
               { text: model.draft, items: model.pending },
             ]),
             queuePlace: firstPlace(entry.place, model.queuePlace),
+            ...(entry.sendAt === null ? {} : { laterAt: entry.sendAt }),
             returned: [...model.returned, returnedFrom(entry)],
           }
         : {}),
@@ -4590,6 +4627,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...model,
         ...restored,
         queuePlace: firstPlace(message.place, model.queuePlace),
+        ...(typeof message.sendAt === 'number' ? unscheduled(message.sendAt) : {}),
         draftCaret: { value: restored.draft, offset: restored.draft.length },
         sentBy: null,
       })
@@ -5053,6 +5091,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (waitsToSend(model)) return heldFrom(model, 'queue')
       return model.starting === null ? (typedCommand(model) ?? queuedDraft(model, '')) : only(model)
     },
+    SubmittedLater: ({ sendAt }): ThreadViewStep => {
+      if (waitsToSend(model)) return only({ ...model, notice: laterRefused.preparing, laterAt: sendAt })
+      if (typedCommand(model) !== undefined) return only({ ...model, notice: laterRefused.command })
+      return queuedDraft(model, '', sendAt)
+    },
     QueuedMessage: (message): ThreadViewStep => only(arrivedFrom(model, message)),
     QueueFailed: (message): ThreadViewStep => {
       const entry = entryOf(model, message)
@@ -5112,11 +5155,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     ReadQueue: (message): ThreadViewStep => {
       const stored = new Set(message.ids)
+      const scheduled = message.scheduled ?? []
+      const later = new Set(scheduled.map(row => row.id))
       const arrived = model.sending !== null && stored.has(model.sending.queuing) ? sentFrom(model) : model
       const waits = (entry: QueueEntry) => entry.state !== 'queued' && !stored.has(entry.id)
       return only({
         ...arrived,
-        queueIds: message.ids,
+        queueIds: message.ids.filter(id => !later.has(id)),
+        scheduled,
         queueSendable: message.sendable,
         queueGrouped: message.grouped === true,
         queuing: model.queuing.every(waits) ? model.queuing : model.queuing.filter(waits),
@@ -6541,6 +6587,8 @@ const emptyModel: ThreadViewModel = {
   offline: false,
   queueIds: null,
   queueSendable: 0,
+  scheduled: [],
+  laterAt: null,
   ownSend: null,
   returned: [],
   notice: '',
@@ -6805,6 +6853,7 @@ export const openThread = (
     queueIds: current.threadId === threadId ? current.queueIds : null,
     queueGrouped: current.threadId === threadId && current.queueGrouped === true,
     queueSendable: current.threadId === threadId ? current.queueSendable : 0,
+    scheduled: current.threadId === threadId ? current.scheduled : [],
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
     // The page this tab drew of the thread last time, with the seqs it spans: it is drawn at once, a reopen resumes the
@@ -7672,6 +7721,8 @@ export class ThreadViewPart {
   static readonly drawnAfter = drawnAfter
   /** What this page pressed into the queue, and how many wait there with the ones the server holds. */
   static readonly ownQueuing = ownQueuing
+  /** The person may add messages to the thread. */
+  static readonly mayQueue = (model: ThreadViewModel) => ThreadAccess.may(model.rights, 'queue')
   static readonly uploadOf = uploadOf
   static readonly queuedCount = queuedCount
   static readonly preferencesOf = preferencesOf

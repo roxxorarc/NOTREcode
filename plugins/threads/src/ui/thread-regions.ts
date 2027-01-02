@@ -201,6 +201,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   },
   coreItem(ThreadRegions.composerDock, 'core:live', 100, undefined, true),
   coreItem(ThreadRegions.composerDock, 'core:queue', 400, undefined, true),
+  // The messages set to go out later (Send later): never folded, since they go by themselves.
+  coreItem(ThreadRegions.composerDock, 'core:scheduled', 450, threadOnly),
   // A narrow pane's one line of the context column, right above the card (DeepSeek Flash's round 2 status strip).
   coreItem(ThreadRegions.composerDock, 'core:context', 500, undefined, true),
   coreItem(ThreadRegions.start, 'core:project', 100),

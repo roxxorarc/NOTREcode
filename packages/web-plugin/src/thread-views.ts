@@ -30,12 +30,29 @@ interface QueuedImage {
   readonly name: string
 }
 
+/** A message set to go out at a time, as the queue's part hands it to the panel's own card. */
+interface ScheduledMessage {
+  readonly id: string
+  readonly text: string
+  readonly sendAt: number
+  /** Who scheduled it, null for the reader's own. */
+  readonly from: string | null
+  /** What it carries besides its words, `''` for nothing. */
+  readonly carries: string
+}
+
 /** What the panel hears of a queued message's row. */
 export type QueueEvent =
   | { readonly _tag: 'Change'; readonly id: string; readonly change: QueueChange }
   | { readonly _tag: 'OpenImages'; readonly images: ReadonlyArray<QueuedImage> }
-  /** The stored queue was read: the ids it holds, and how many of them Send all would send. */
-  | { readonly _tag: 'Read'; readonly grouped?: boolean; readonly ids: ReadonlyArray<string>; readonly sendable: number }
+  /** The stored queue was read: the ids it holds, how many of them Send all would send, and the scheduled ones, soonest first. */
+  | {
+      readonly _tag: 'Read'
+      readonly grouped?: boolean
+      readonly ids: ReadonlyArray<string>
+      readonly sendable: number
+      readonly scheduled: ReadonlyArray<ScheduledMessage>
+    }
   /** An unconfirmed row's Send again, and Edit and Delete on any row the server has not confirmed. */
   | { readonly _tag: 'SendAgain'; readonly id: string }
   | { readonly _tag: 'TakeBack'; readonly id: string }

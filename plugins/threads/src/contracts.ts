@@ -52,6 +52,7 @@ export {
   messagesWatch,
   cutOffLine,
   cutOffPartKind,
+  scheduledLateKind,
   participantKinds,
   threadsTurns,
   threadsWatch,

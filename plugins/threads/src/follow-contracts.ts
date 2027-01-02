@@ -14,6 +14,8 @@ import { Schema } from 'effect'
  */
 export const cutOffPartKind = 'agent.cut-off'
 export const cutOffLine = 'The last turn was cut off'
+/** The message extension the queue adds to a scheduled message it could send only after its time (`scheduled-late.ts` says the line). */
+export const scheduledLateKind = 'agent.scheduled-late'
 
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 

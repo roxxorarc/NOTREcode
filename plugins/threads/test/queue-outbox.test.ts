@@ -19,6 +19,7 @@ const pressed = (id: string, at: number, files: QueueEntry['files'] = []): Queue
   kept: false,
   held: '',
   lost: 0,
+  sendAt: null,
 })
 
 /** Chrome's 5 MB of storage per site; happy-dom has no limit of its own. */

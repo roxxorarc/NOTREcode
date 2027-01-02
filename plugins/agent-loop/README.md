@@ -80,6 +80,17 @@ The web composer sends `next-step` on Enter and `now` on ⌘/Ctrl+Enter or its l
 
 A guest's message starts its own turn; the queue row names who wrote it.
 
+**Send later.** `agent.queue.add` with `sendAt` (ms since the epoch) stores the message, its files and its quotes as a
+`scheduled` row. The composer offers it as "Send later…" (more-actions menu, `/later`, ⌘/Ctrl+Shift+Enter) and lists what is
+scheduled above the box with Edit, Send now and Cancel. The look the queue takes every few seconds for due retries also
+takes the rows whose time came, each once, and puts them in the queue as if their sender had just added them: sent at
+once on an idle thread, else after the running turn, and held while the queue is paused. No page has to be open. Who may
+write is asked again at that moment, as the sender: a refusal leaves the row `failed` with its reason and posts nothing, and
+the messages behind it go on. A time that passed while no server ran sends once at the next start. A message the queue takes
+more than a minute after its time says "Sent late" with that time; one taken in time that then waits for a running turn or a
+paused queue does not. Adding it again under the same `clientId` answers the first, also after its time. Only a person can
+schedule a message; an agent has `triggers` and `wake.me`.
+
 ## Use
 
 ```ts

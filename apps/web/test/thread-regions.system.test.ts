@@ -36,14 +36,22 @@ const regions = {
   'thread.composer': ['core:request', 'core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status', 'core:messages'],
   'thread.composer.end': ['core:more', 'models.picker', 'core:context', 'core:send'],
-  'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
+  'thread.composer.dock': ['core:scheduled', 'core:live', 'core:queue', 'core:context'],
   'thread.composer.meter': ['core:folder', 'core:quota'],
   'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
 } as const
 
 /** The items a new thread's page leaves out until its first send (`threadOnly` in the threads plugin's regions). */
-const threadOnlyItems: ReadonlySet<string> = new Set(['core:shared', 'core:timeline', 'core:run-control', 'core:request', 'core:status', 'core:messages'])
+const threadOnlyItems: ReadonlySet<string> = new Set([
+  'core:shared',
+  'core:timeline',
+  'core:run-control',
+  'core:request',
+  'core:status',
+  'core:messages',
+  'core:scheduled',
+])
 
 /** The row's items an open thread on a wide page draws on the meter line instead (`threadControls`). */
 const onMeter: ReadonlySet<string> = new Set(['core:folder', 'core:quota'])

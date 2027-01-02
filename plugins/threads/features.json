@@ -874,6 +874,42 @@
       ]
     },
     {
+      "id": "send-later-dialog",
+      "title": "Choose when a message is sent",
+      "summary": "Send later opens a dialog with quick times (in 1 hour, this evening, tomorrow morning) and a date and time field in the time zone of the browser, which it names. A time that passed is refused with the reason. The message then waits above the composer with its time (the agent loop's send-later row).",
+      "surfaces": ["web"],
+      "operations": [],
+      "evidence": {
+        "web": {
+          "scenes": ["threads-send-later", "threads-send-later-phone"],
+          "screenshots": ["apps/web/artifacts/scene-threads-send-later-1280-dark.webp", "apps/web/artifacts/scene-threads-send-later-phone-390-dark.webp"],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/later-times.test.ts",
+          "test": "this evening is 18:00, then 21:00, then no choice, and tomorrow morning is 9:00"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/later-times.test.ts",
+          "test": "a time goes to the field and back, across the end of a year"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/later-times.test.ts",
+          "test": "refuses an empty field and a time that passed, and says why"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/send-later/desktop.webp",
+          "phone": "plugins/threads/artifacts/send-later/phone.webp"
+        }
+      ]
+    },
+    {
       "id": "phone-filter-row",
       "title": "One-tap filters over a phone's thread list",
       "summary": "A row of chips under the search on a phone: All, Needs you, Running, Unread, Settled and the first projects. A press sets the same scope as the View menu, All clears it, the row scrolls sideways, and Display › Phone › Filter row hides it on this device. A wide page draws none.",

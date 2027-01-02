@@ -2,7 +2,7 @@ import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage, QueueHold } from '../queue-contracts.ts'
 import { Quotes } from '@notrecode/threads/contracts'
-import { Effect, Schedule, Schema, Stream } from 'effect'
+import { Clock, Effect, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, popupHeight, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '@notrecode/web-plugin/unless-not-exposed'
@@ -14,6 +14,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
+import { ScheduledRow } from '@notrecode/threads/web/scheduled-messages'
 import { Uploading, uploadingWords } from '@notrecode/threads/web/uploading'
 import { CommandNames, leavesCommand, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
@@ -139,7 +140,12 @@ export const QueueEvents = UiSchema.TaggedEnum({
   /** The pictures a queued message carries, the one to open first. */
   OpenImages: { images: Schema.Array(QueuedImage) },
   /** The stored queue was read again: the panel's answered pending rows can go. */
-  Read: { grouped: Schema.optionalKey(Schema.Boolean), ids: Schema.Array(Schema.String), sendable: Schema.Number },
+  Read: {
+    grouped: Schema.optionalKey(Schema.Boolean),
+    ids: Schema.Array(Schema.String),
+    sendable: Schema.Number,
+    scheduled: Schema.Array(ScheduledRow),
+  },
   /** Send an unconfirmed draft again, put it back in the composer, or forget it. */
   SendAgain: { id: Schema.String },
   TakeBack: { id: Schema.String },
@@ -189,6 +195,8 @@ const segmentsOf = (queued: QueuedMessage) => {
 
 const QueueModel = Schema.Struct({
   messages: Schema.Array(QueuedMessage),
+  /** The messages set to go out later, soonest first: the panel draws them on a card of their own. */
+  scheduled: Schema.Array(QueuedMessage),
   /** Who wrote the messages of others, by participant id: a person's own rows name nobody. */
   writers: Schema.Record(Schema.String, Schema.String),
   /** The queue was read once: before that, an empty `messages` says nothing. */
@@ -233,12 +241,25 @@ const namesWriters = (messages: ReadonlyArray<QueuedMessage>): Stream.Stream<typ
     }),
   )
 
+/** How soon after its time a scheduled message is looked for again: the server sends it within seconds. */
+const afterDue = { first: 3000, again: 5000, longest: 60 * 60 * 1000 }
+
 /**
- * The queue as stored, read again whenever the panel raises `version` (it changed it, or a turn started or ended). While it
- * waits for a refill it is read each minute too: an account gets room without any turn, and Send now then waits no longer.
+ * How long until the queue is read again by itself, null for not at all. While it waits for a refill, or could not be
+ * read, each minute: an account gets room without any turn, and Send now then waits no longer. With a scheduled message,
+ * right after its time: it goes out without this page having done anything.
  */
-const watchQueue = ([threadId]: readonly [string, string]) =>
-  Stream.fromEffectSchedule(
+const nextRead = (message: typeof QueueMessage.Type, now: number): number | null => {
+  if (message._tag !== 'Loaded') return 60_000
+  const times = message.messages.flatMap(row => (row.sendAt === null ? [] : [row.sendAt]))
+  const due = times.length === 0 ? null : Math.min(afterDue.longest, Math.max(afterDue.again, Math.min(...times) - now + afterDue.first))
+  if ((message.held?.continuesAt ?? null) === null) return due
+  return due === null ? 60_000 : Math.min(60_000, due)
+}
+
+/** The queue as stored, read again whenever the panel raises `version` (it changed it, or a turn started or ended), and by itself at `nextRead`. */
+const watchQueue = ([threadId]: readonly [string, string]): Stream.Stream<typeof QueueMessage.Type, never, KernelClient> =>
+  Stream.unwrap(
     KernelClient.use(client =>
       client.invoke(agentQueueList, { threadId }).pipe(
         Effect.map(found => QueueMessage.Loaded({ ...found, at: WallClock.currentTimeMillis() })),
@@ -250,13 +271,24 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
             }),
           ),
         ),
+        Effect.flatMap(message =>
+          Effect.map(Clock.currentTimeMillis, now => {
+            const read = message._tag === 'Loaded' ? Stream.concat(Stream.succeed(message), namesWriters(message.messages)) : Stream.succeed(message)
+            const wait = nextRead(message, now)
+            return wait === null
+              ? read
+              : Stream.concat(
+                  read,
+                  Stream.unwrap(
+                    Effect.delay(
+                      Effect.sync(() => watchQueue([threadId, ''])),
+                      wait,
+                    ),
+                  ),
+                )
+          }),
+        ),
       ),
-    ),
-    Schedule.spaced('1 minute'),
-  ).pipe(
-    Stream.takeUntil(message => message._tag === 'Loaded' && (message.held?.continuesAt ?? null) === null),
-    Stream.flatMap((message): Stream.Stream<typeof QueueMessage.Type, never, KernelClient> =>
-      message._tag === 'Loaded' ? Stream.concat(Stream.succeed(message), namesWriters(message.messages)) : Stream.succeed(message),
     ),
   )
 
@@ -542,6 +574,16 @@ const carried = (attachments: QueuedMessage['attachments']): string => {
   return [...counted(counts.images, 'image'), ...counted(counts.files, 'file'), ...counted(counts.annotations, 'annotation')].join(' · ')
 }
 
+/** The scheduled messages as the panel draws them. */
+const scheduledRows = (messages: ReadonlyArray<QueuedMessage>, writers: Readonly<Record<string, string>>): ReadonlyArray<ScheduledRow> =>
+  messages.map(({ id, text, sendAt, sender, attachments }) => ({
+    id,
+    text,
+    sendAt: sendAt ?? 0,
+    from: sender === null ? null : (writers[sender.id] ?? null),
+    carries: carried(attachments),
+  }))
+
 /** The glyphs a row draws for what it carries (dshfiles' muted icon and count), the words staying its accessible name. */
 const carriedGlyphs = (attachments: QueuedMessage['attachments']) => {
   const counts = carriedCounts(attachments)
@@ -570,6 +612,9 @@ const stateWordsOf = (queued: QueuedMessage): string | null => {
       const next = queued.retryAt === 0 ? 'Retries now' : `Retries at ${RunWaits.clock({ at: queued.retryAt, now: WallClock.currentTimeMillis() })}`
       return queued.error === null ? next : `${next} · ${queued.error}`
     }
+    // The panel's own card draws it.
+    case 'scheduled':
+      return null
   }
 }
 
@@ -708,6 +753,7 @@ export const Queue = QueueDef.make({
   init: $ =>
     $.set({
       messages: [],
+      scheduled: [],
       writers: {},
       // A thread still being made has nothing stored to read.
       read: $.props.threadId === '',
@@ -745,21 +791,34 @@ export const Queue = QueueDef.make({
   update: {
     // The panel counts what waits and lets go of the drafts the queue holds: it hears of a read that changes either.
     Aged: ($, { now }) => $.evolve({ now }),
-    Loaded: ($, { messages, paused, held, at = WallClock.currentTimeMillis() }) => {
-      const ids = messages.map(message => message.id)
+    Loaded: ($, { messages: rows, paused, held, at = WallClock.currentTimeMillis() }) => {
+      const ids = rows.map(message => message.id)
+      const messages = rows.filter(message => message.state !== 'scheduled')
+      const scheduled = rows.filter(message => message.state === 'scheduled').toSorted((one, other) => (one.sendAt ?? 0) - (other.sendAt ?? 0))
       const sendable = sendableOf(messages)
       const grouped = messages.some(row => row.grouped)
       const same =
         grouped === $.model.messages.some(row => row.grouped) &&
         $.model.read &&
-        ids.join(' ') === $.model.messages.map(message => message.id).join(' ') &&
+        messages.map(message => message.id).join(' ') === $.model.messages.map(message => message.id).join(' ') &&
+        scheduled.map(message => message.id).join(' ') === $.model.scheduled.map(message => message.id).join(' ') &&
         sendable === sendableOf($.model.messages)
-      const loaded = $.evolve({ messages, paused, held, error: '', read: true, late: false, readVersion: $.props.version, readAt: at, now: at })
+      const loaded = $.evolve({ messages, scheduled, paused, held, error: '', read: true, late: false, readVersion: $.props.version, readAt: at, now: at })
       return same && !$.props.pending.some(entry => entry.state === 'queued' || ids.includes(entry.id))
         ? loaded
-        : loaded.emit(QueueEvents.Read({ ids, sendable, ...(grouped ? { grouped: true } : {}) }))
+        : loaded.emit(QueueEvents.Read({ ids, sendable, scheduled: scheduledRows(scheduled, $.model.writers), ...(grouped ? { grouped: true } : {}) }))
     },
-    Named: ($, { writers }) => $.evolve({ writers }),
+    // The scheduled rows are drawn by the panel, which hears who wrote them.
+    Named: ($, { writers }) => {
+      const named = $.evolve({ writers })
+      if (!$.model.scheduled.some(row => row.sender !== null && writers[row.sender.id] !== $.model.writers[row.sender.id])) return named
+      const { messages, scheduled } = $.model
+      const grouped = messages.some(row => row.grouped)
+      const ids = [...messages, ...scheduled].map(message => message.id)
+      return named.emit(
+        QueueEvents.Read({ ids, sendable: sendableOf(messages), scheduled: scheduledRows(scheduled, writers), ...(grouped ? { grouped: true } : {}) }),
+      )
+    },
     Waited: ($, { ids }) => $.evolve({ late: !$.model.read, slow: [...$.model.slow, ...ids] }),
     PressedAgain: ($, { id }) => $.evolve({ slow: $.model.slow.filter(each => each !== id) }).emit(QueueEvents.SendAgain({ id })),
     PressedTakeBack: ($, { id }) => $.emit(QueueEvents.TakeBack({ id })),

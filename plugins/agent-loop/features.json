@@ -121,6 +121,50 @@
       ]
     },
     {
+      "id": "send-later",
+      "title": "Send a message at a time you choose",
+      "summary": "Send later in the composer's more-actions menu (also /later and Cmd/Ctrl+Shift+Enter) offers in 1 hour, this evening, tomorrow morning, or a date and time in the person's own time zone. The message leaves the box with its pictures and files and stands above the composer with its time, Edit, Send now and Cancel. It is sent once, as that person, with every page closed and after a restart; a time that passed while no server ran sends at the next start and the message says it was late. The right to write is asked again at that time: a refusal keeps the message with the reason, and the messages behind it go on.",
+      "surfaces": ["agent"],
+      "operations": ["agent.queue.add", "agent.queue.list", "agent.queue.remove", "agent.queue.send"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/queue-scheduled.test.ts",
+          "test": "waits for its time on an idle thread, then goes once as the person who wrote it, with its picture"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/queue-scheduled.test.ts",
+          "test": "survives a restart, and one whose time passed meanwhile goes once at the start and says it is late"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/queue-scheduled.test.ts",
+          "test": "is refused at its time when its writer may no longer write there, and says who refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/queue-scheduled.test.ts",
+          "test": "goes at once with Send now, and is gone when it is cancelled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/queue-scheduled.test.ts",
+          "test": "goes although those due before it were refused, on a thread with no turn yet"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/queue-later.system.test.ts",
+          "test": "waits above the composer with its time and its picture, and can be edited, sent now or cancelled, on a wide page and a phone"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/send-later/desktop-02-scheduled.webp",
+          "phone": "plugins/agent-loop/artifacts/send-later/phone-03-two.webp"
+        }
+      ]
+    },
+    {
       "id": "context-and-compaction",
       "title": "See what the prompt holds, and compact before it overflows",
       "summary": "agent.context shows the exact prompt the next model call would send, broken down by section with its token estimate, the window and where compaction starts, the frozen prefix and its hash, the thread's cache hit rate and what context.compact would drop. When the estimated prompt passes the threshold, compaction prunes old large tool results (keeping their head and tail) and, if that is not enough, summarizes older turns with one model call; stored messages never change. That summary is written as meeting notes — Topics, Decisions and Follow-ups, each point naming the message it came from — and the thread draws it where the messages it stands for were left out, a point opening its message; a summary written before that layout still reads as the one line it was.",

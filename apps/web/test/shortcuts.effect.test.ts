@@ -51,6 +51,11 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: '../../../../plugins/threads/src/ui/composer-component.ts', binding: 'Shift+Enter', source: 'shift || alt' },
   { file: '../../../../plugins/threads/src/ui/composer-component.ts', binding: 'Alt+Enter', source: "key === 'Enter' && alt && !shift && facts.busy" },
   { file: '../../../../plugins/threads/src/ui/composer-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
+  {
+    file: '../../../../plugins/threads/src/ui/composer-component.ts',
+    binding: 'Mod+Shift+Enter',
+    source: "key === 'Enter' && shift && !alt && (meta || ctrl)",
+  },
   { file: 'views/palette-component.ts', binding: 'ArrowDown', source: "key === 'ArrowDown'" },
   { file: 'views/palette-component.ts', binding: 'ArrowUp', source: "key === 'ArrowUp'" },
   { file: 'views/palette-component.ts', binding: 'Enter', source: "key === 'Enter'" },

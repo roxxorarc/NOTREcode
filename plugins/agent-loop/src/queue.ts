@@ -8,7 +8,7 @@ import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { runsDriving, runsGet, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
-import { cutOffPartKind, type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { cutOffPartKind, type Message, MessagePart, messagesList, messagesSend, scheduledLateKind, threadsGet } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Result, Schedule, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -66,6 +66,9 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * the time it tries again (`retry_at`); whichever server holds the home then sends it. Its message may already be in
  * the thread (`posted_seq`), so a retry starts the turn that reads it and never posts it again. Any other refusal is a
  * decision: the row is `failed`, says who refused and why, and waits for a person.
+ *
+ * A message a person scheduled is `scheduled` with its time (`send_at`), outside the order of the queue. The same loop
+ * that looks for due retries takes it in when that time came (`sendDue`), so it needs no page and no other scheduler.
  */
 
 const migrations: ReadonlyArray<Migration> = [
@@ -152,6 +155,11 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN grouped INTEGER NOT NULL DEFAULT 0`),
     ),
   },
+  {
+    // When a `scheduled` row joins the queue; empty for every other row.
+    id: '012-send-at',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN send_at INTEGER`)),
+  },
 ]
 
 /** The prompt a turn's message read (its `agent.step` stamp): an answer covers the input up to it, not past it. */
@@ -235,10 +243,12 @@ interface Row {
   readonly steer_mode?: string | null
   /** The agent whose turn reads a message queued as already posted; null for the thread's own. */
   readonly posted_for?: string | null
+  /** When a `scheduled` row joins the queue; null otherwise. */
+  readonly send_at?: number | null
 }
 
 const rowColumns =
-  'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq, steers, steer_mode, posted_for, grouped'
+  'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq, steers, steer_mode, posted_for, grouped, send_at'
 
 /** The person a queued message is posted as: their own drafts (annotations) join it, and the thread names them. */
 const decodeSender = Schema.decodeUnknownOption(Schema.fromJsonString(ParticipantSchema))
@@ -294,6 +304,7 @@ const toMessage = (row: Row): QueuedMessage => ({
   ...(row.grouped === 1 ? { grouped: true } : {}),
   heldBy: row.held_by ?? null,
   retryAt: row.retry_at ?? null,
+  sendAt: row.send_at ?? null,
   posted: row.posted_seq !== null && row.posted_seq !== undefined,
 })
 
@@ -317,6 +328,7 @@ const temporary = (cause: unknown) => cause instanceof OperationDenied && cause.
 const reasonOf = (cause: Refusal) => {
   if (temporary(cause)) return 'The server is restarting and starts no new turn'
   if (cause instanceof OperationDenied) return `Refused by ${cause.by}: ${cause.reason}`
+  if (cause._tag === 'ThreadArchived') return 'The thread is archived. Unarchive it, then send the message again'
 
   return cause.message === undefined || cause.message === '' ? cause._tag : cause.message
 }
@@ -424,7 +436,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     const until = now + claimMillis
     const rows = yield* id === undefined
       ? sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL, send_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
 
     return Option.fromUndefinedOr(rows[0])
   })
@@ -486,11 +498,14 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   /**
    * Moves one row to a place among its thread's other rows by handing the thread's own seqs out again in the new order:
    * the other threads' rows keep theirs, and one transaction means a concurrent send claims either order, never a mix.
+   * A `scheduled` row has no place yet, so it is neither moved nor counted.
    */
   const place = (threadId: string, id: string, indexIn: (others: ReadonlyArray<Row>) => number) =>
     sql.withTransaction(
       Effect.gen(function* () {
-        const rows = yield* sql<Row & { readonly seq: number }>`SELECT ${columns}, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
+        const rows = yield* sql<
+          Row & { readonly seq: number }
+        >`SELECT ${columns}, seq FROM message_queue WHERE thread_id = ${threadId} AND state != 'scheduled' ORDER BY seq`
         const moving = rows.find(row => row.id === id)
         if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
         const order = rows.filter(row => row.id !== id)
@@ -760,6 +775,12 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         Effect.tapError(() => goesOn),
       )
     })
+
+  /**
+   * `send` for a row the queue sends by itself: refused before its message was posted, it says so on its own row and those
+   * behind it go on, since no turn's end would come to send them.
+   */
+  const sendOrPass = (row: Row) => send(row).pipe(Effect.tapError(() => passRefused(row)))
 
   /**
    * The `once` a person's press sends a row under. An `uncertain` row's post is in the thread, and the press asks for it
@@ -1032,7 +1053,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         if (Option.isNone(claimed)) return null
         const row = claimed.value
         const step = yield* stepFor(row, gathered)
-        if (step === 'send') return yield* send(row)
+        if (step === 'send') return yield* sendOrPass(row)
         if (step === 'drop') {
           yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${row.sending_until ?? 0}`
           continue
@@ -1073,7 +1094,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         // The line explains; the message it goes with is what matters.
         Effect.catchCause(cause => Effect.logWarning(`the line about cut-off turn ${cut.runId} was not posted: ${Cause.pretty(cause)}`)),
       )
-      yield* send(claimed.value)
+      yield* sendOrPass(claimed.value)
     })
 
   /** Whether the queue sends what nobody typed behind this failed turn by itself: it was cut off, and its process is known or its delivery is not. */
@@ -1295,6 +1316,11 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
               message: 'the message is being sent now',
               hint: "Wait for it to post, then move the turn's next message.",
             })
+          if (found.state === 'scheduled')
+            return yield* new QueueFailure({
+              message: 'the message is scheduled for later in this thread',
+              hint: 'Edit it to take it back into the composer, then schedule it in the other thread.',
+            })
           if (busy) {
             const [updated] =
               yield* sql<Row>`UPDATE message_queue SET grouped = 0, thread_id = ${toThreadId}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), client_id = NULL, state = 'queued', error = NULL, held_by = NULL, steers = NULL, steer_mode = NULL, retry_at = NULL, sending_until = NULL, attempts = 0, posted_seq = NULL WHERE id = ${id} AND state != 'sending' RETURNING ${columns}`
@@ -1385,6 +1411,101 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     )
   })
 
+  /**
+   * Sends a row that just joined the queue when its thread is idle and nothing waits before it. The row is stored first
+   * and the thread read second: a turn that ended in between is caught here, the follower catches the rest.
+   */
+  const startWhenIdle = (row: Row) =>
+    Effect.gen(function* () {
+      const last = yield* LastTurn.of(row.thread_id)
+      if (Option.isSome(last) && activeStates.includes(last.value.state)) return
+      if (yield* isPaused(row.thread_id)) return
+      // Only the queue's head goes out, and only once nothing before it waits and nothing is being sent: a press
+      // that lands while the previous row is still posting (under host load the turn has not started yet, so
+      // `LastTurn.of` still reads the old completed turn) must wait for its own turn instead of going out with it.
+      const [ahead] =
+        yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${row.thread_id} AND id != ${row.id} AND (state = 'sending' OR (state = 'queued' AND seq < (SELECT seq FROM message_queue WHERE id = ${row.id}))) LIMIT 1`
+      const behindFailed = Option.getOrUndefined(Option.filter(last, turn => turn.state === 'failed'))
+      // An automatic message behind a stopped or failed turn starts the turn that reads the automatic ones ahead too,
+      // and leaves a person's where they are. Behind a cut-off turn the queue goes on by its own rule (`afterFailure`).
+      const leftBehind =
+        automationOf(row) !== undefined &&
+        Option.isSome(last) &&
+        (last.value.state === 'cancelled' || (behindFailed !== undefined && (ahead === undefined || !(yield* mailGoesOn(behindFailed)))))
+      if (ahead !== undefined && !leftBehind) {
+        if (behindFailed !== undefined)
+          yield* Effect.forkIn(
+            sendAfter(row.thread_id, undefined).pipe(
+              Effect.catchCause(cause => Effect.logWarning(`a message queued behind a failed turn was not sent: ${causeLine(cause)}`)),
+            ),
+            scope,
+          )
+
+        return
+      }
+      // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
+      // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
+      // that fails marks the row `failed` with the reason, as the follower's does.
+      yield* Effect.forkIn(
+        (leftBehind ? postLeftBehind(row.thread_id, row.id) : Effect.void).pipe(
+          Effect.andThen(claim(row.thread_id, row.id)),
+          Effect.flatMap(claimed => (Option.isNone(claimed) ? Effect.void : sendOrPass(claimed.value))),
+          Effect.catchCause(cause => Effect.logWarning(`a message queued on an idle thread was not sent: ${causeLine(cause)}`)),
+        ),
+        scope,
+      )
+    })
+
+  /**
+   * Goes on behind a row refused for good. A person's next row goes as if it was added now, also on a thread whose last
+   * turn was stopped or failed; automatic ones keep the rule of that turn (`sendAfter`). A row that waits for its retry
+   * holds the others, and so does one already posted: the turn that reads it comes first (`lastPostAnswered`).
+   */
+  const passRefused = (row: Row): Effect.Effect<void, never, Kernel> =>
+    Effect.gen(function* () {
+      const [refusedRow] = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE id = ${row.id}`
+      if (refusedRow?.state !== 'failed' || toMessage(refusedRow).posted) return
+      const [next] = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${row.thread_id} AND state = 'queued' ORDER BY seq LIMIT 1`
+      if (next === undefined || (next.retry_at ?? 0) > (yield* Clock.currentTimeMillis)) return
+      yield* next.grouped === 1 || automationOf(next) !== undefined ? sendAfter(row.thread_id, undefined) : startWhenIdle(next)
+    }).pipe(Effect.catchCause(cause => Effect.logWarning(`the messages behind a refused one were not sent: ${causeLine(cause)}`)))
+
+  /** How long after its time a scheduled message still counts as sent on time: past it, the message says it is late. */
+  const lateAfter = 60_000
+
+  /**
+   * Puts each scheduled message whose time came in its thread's queue, once: the UPDATE is what takes it, also with
+   * several servers on the home. From there it goes like any message its sender adds now: at once on an idle thread,
+   * else after the running turn, and `deliver` asks again whether its sender may still write there. One
+   * taken well after its time, because no server ran or the look itself was held up, says it is late (`scheduledLateKind`).
+   */
+  const sendDue = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const due = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE state = 'scheduled' AND send_at <= ${now} ORDER BY send_at, seq`
+    yield* Effect.forEach(
+      due,
+      row =>
+        Effect.gen(function* () {
+          const sendAt = row.send_at ?? now
+          const attachments =
+            now - sendAt > lateAfter
+              ? encodeAttachments([...attachmentsOf(row), { _tag: 'Extension', kind: scheduledLateKind, data: { sendAt } }])
+              : row.attachments
+          const joined = yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const [taken] =
+                yield* sql<Row>`UPDATE message_queue SET state = 'queued', send_at = NULL, attachments = ${attachments}, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue) WHERE id = ${row.id} AND state = 'scheduled' AND send_at = ${sendAt} RETURNING ${columns}`
+              if (taken !== undefined) yield* personFirst(taken)
+
+              return taken
+            }),
+          )
+          if (joined !== undefined) yield* startWhenIdle(joined)
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`a scheduled message was not sent: ${causeLine(cause)}`))),
+      { discard: true },
+    )
+  })
+
   const handle = yield* KernelHandle
   const follow = Effect.gen(function* () {
     const kernel = yield* handle.ready
@@ -1414,6 +1535,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     const retrying = recoverLapsed.pipe(
       Effect.andThen(takeSteers),
       Effect.andThen(retryDue),
+      Effect.andThen(sendDue),
       Effect.andThen(proveAgain),
       Effect.provideService(Kernel, kernel),
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not read its retries: ${Cause.pretty(cause)}`)),
@@ -1515,6 +1637,19 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             const named = input.steers
             const steers =
               named !== undefined && Option.isNone(yield* turnClosedTo({ threadId: input.threadId, writer: caller, runId: named.runId })) ? named : undefined
+            const sendAt = input.sendAt ?? null
+            if (sendAt !== null) {
+              if (caller.kind !== 'human')
+                return yield* new QueueFailure({
+                  message: 'only a person schedules a message',
+                  hint: 'Queue it without `sendAt`, or create a trigger for work that starts at a set time.',
+                })
+              if (input.steers !== undefined || input.posted !== undefined)
+                return yield* new QueueFailure({
+                  message: 'a message for a running turn, or one already posted, has no later time',
+                  hint: 'Leave out `sendAt`, or leave out `steers` and `posted`.',
+                })
+            }
             const senderJson = encodeSender(caller)
             // The row carries the sender's own id, so its message does too (`deliver`): a press sent again after its row left
             // the queue finds that message instead of queueing the words a second time.
@@ -1540,68 +1675,36 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   }
                   return { row: gone, fresh: false }
                 }
+                // Only for a new message: one added again after its time answers the first.
+                if (sendAt !== null && sendAt <= now)
+                  return yield* new QueueFailure({ message: 'that time has passed', hint: 'Pick a later time, or send the message now.' })
                 // A trigger names its wakes of two threads alike, and a row moved to another thread keeps its id there.
                 const [taken] = clientId === null ? [] : yield* sql`SELECT 1 AS taken FROM message_queue WHERE id = ${clientId}`
                 const id = clientId === null || taken !== undefined ? WallClock.randomId() : clientId
-                const seq = yield* seqFor(input.threadId, input.place)
-                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode, posted_seq, posted_for) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, ${seq}, ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${steers?.runId ?? null}, ${steers?.mode ?? null}, ${input.posted?.seq ?? null}, ${input.posted?.agent ?? null})`
+                const seq = yield* seqFor(input.threadId, sendAt === null ? input.place : undefined)
+                const state = sendAt === null ? 'queued' : 'scheduled'
+                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode, posted_seq, posted_for, send_at) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, ${seq}, ${clientId}, ${state}, ${attachmentsJson}, ${senderJson}, ${steers?.runId ?? null}, ${steers?.mode ?? null}, ${input.posted?.seq ?? null}, ${input.posted?.agent ?? null}, ${sendAt})`
 
                 const row: Row = {
                   id,
                   thread_id: input.threadId,
                   text: input.text,
                   created_at: now,
-                  state: 'queued',
+                  state,
                   error: null,
                   attachments: attachmentsJson,
                   sender: senderJson,
+                  send_at: sendAt,
                 }
                 // An edited message goes back where it stood; any other new one of a person goes before the waiting mails.
-                if (input.place === undefined) yield* personFirst(row)
+                if (sendAt === null && input.place === undefined) yield* personFirst(row)
 
                 return { row, fresh: true }
               }),
             )
             const queued = { queued: toMessage(stored.row) }
-            if (!stored.fresh) return queued
-            // Queued first, checked second: a turn that ended in between is caught here, the follower catches the rest.
-            const last = yield* LastTurn.of(input.threadId)
-            if (Option.isSome(last) && activeStates.includes(last.value.state)) return queued
-            if (yield* isPaused(input.threadId)) return queued
-            // Only the queue's head goes out, and only once nothing before it waits and nothing is being sent: a press
-            // that lands while the previous row is still posting (under host load the turn has not started yet, so
-            // `LastTurn.of` still reads the old completed turn) must wait for its own turn instead of going out with it.
-            const [ahead] =
-              yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND (state = 'sending' OR (state = 'queued' AND seq < (SELECT seq FROM message_queue WHERE id = ${stored.row.id}))) LIMIT 1`
-            const behindFailed = Option.getOrUndefined(Option.filter(last, turn => turn.state === 'failed'))
-            // An automatic message behind a stopped or failed turn starts the turn that reads the automatic ones ahead too,
-            // and leaves a person's where they are. Behind a cut-off turn the queue goes on by its own rule (`afterFailure`).
-            const leftBehind =
-              automationOf(stored.row) !== undefined &&
-              Option.isSome(last) &&
-              (last.value.state === 'cancelled' || (behindFailed !== undefined && (ahead === undefined || !(yield* mailGoesOn(behindFailed)))))
-            if (ahead !== undefined && !leftBehind) {
-              if (behindFailed !== undefined)
-                yield* Effect.forkIn(
-                  sendAfter(input.threadId, undefined).pipe(
-                    Effect.catchCause(cause => Effect.logWarning(`a message queued behind a failed turn was not sent: ${causeLine(cause)}`)),
-                  ),
-                  scope,
-                )
-
-              return queued
-            }
-            // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
-            // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
-            // that fails marks the row `failed` with the reason, as the follower's does.
-            yield* Effect.forkIn(
-              (leftBehind ? postLeftBehind(input.threadId, stored.row.id) : Effect.void).pipe(
-                Effect.andThen(claim(input.threadId, stored.row.id)),
-                Effect.flatMap(claimed => (Option.isNone(claimed) ? Effect.void : send(claimed.value))),
-                Effect.catchCause(cause => Effect.logWarning(`a message queued on an idle thread was not sent: ${causeLine(cause)}`)),
-              ),
-              scope,
-            )
+            if (!stored.fresh || sendAt !== null) return queued
+            yield* startWhenIdle(stored.row)
 
             return queued
           }).pipe(Effect.mapError(failure('queueing the message'))),
@@ -1613,7 +1716,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           remove(input.threadId, input.id).pipe(
             Effect.map(removed => ({
               removed: Option.getOrNull(Option.map(removed, toMessage)),
-              place: Option.getOrNull(Option.map(removed, row => row.seq)),
+              // A scheduled message had no place in the queue to go back to.
+              place: Option.getOrNull(Option.map(removed, row => (row.state === 'scheduled' ? null : row.seq))),
             })),
             Effect.mapError(failure('removing the message')),
           ),

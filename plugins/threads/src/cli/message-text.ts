@@ -11,9 +11,11 @@ import {
   Quotes,
   RemoteStalls,
   remoteStallPartKind,
+  scheduledLateKind,
 } from '@notrecode/threads/contracts'
 import { DraftCoauthorParts, draftCoauthorsKind } from '@notrecode/drafts/contracts'
 import { compactedSummaryPartKind } from '../compacted-summary-contracts.ts'
+import { ScheduledLates } from '../scheduled-late.ts'
 import { type CallerShape, type CliFailure, failure, isoTime } from '@notrecode/cli-plugin'
 import { Effect, Match, Result, Schema } from 'effect'
 
@@ -51,6 +53,8 @@ const partText = (part: MessagePart): string =>
         return people.length === 0 ? '' : `[with ${people.join(', ')}]`
       }
       if (extension.kind === cutOffPartKind) return `[${cutOffLine}]`
+      // Read with the time the message was sent (`body`).
+      if (extension.kind === scheduledLateKind) return ''
       // A summary of the messages before it, as the timeline's row names it. `--json` carries its sections.
       if (extension.kind === compactedSummaryPartKind) return '[context compacted]'
       const stall = extension.kind === remoteStallPartKind ? RemoteStalls.decode(extension.data) : undefined
@@ -93,7 +97,10 @@ const receiptOf = (message: Message): ReadonlyArray<string> => {
 }
 
 /** The text of one message with its non-text parts as markers: the row's content, before any width applies. */
-const body = (message: Message): string => [...message.parts.map(partText), ...receiptOf(message)].filter(fragment => fragment !== '').join(' ')
+const body = (message: Message): string => {
+  const late = ScheduledLates.lineOf(message)
+  return [...message.parts.map(partText), ...receiptOf(message), late === undefined ? '' : `[${late}]`].filter(fragment => fragment !== '').join(' ')
+}
 
 /**
  * The layout width every row here is designed for. A terminal is often wider, but a phone client and a pasted

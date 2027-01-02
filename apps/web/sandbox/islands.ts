@@ -248,6 +248,18 @@ const drawn = {
           yield* whenDrawn(element, '[data-part="message-list"]', 'show')
           return
         }
+        if (scene.startsWith('threads-send-later')) {
+          const later = yield* loading(() => import('@notrecode/threads/web/send-later'))
+          yield* mountIsland({
+            component: later.SendLater,
+            events: later.LaterEvents,
+            props: { id: 'scene-send-later', at: null },
+            element: panelBox(element, state === 'phone' ? '100dvh' : '640px'),
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
         // The threads over a folded sidebar's rail (`threads-rail-*`): the island draws in a 60 px column, the rail's own
         // width, so a picture of it is a picture of the rail's section.
         if (scene.startsWith('threads-rail')) {

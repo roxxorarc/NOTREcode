@@ -33,15 +33,16 @@ const queued = (id: string, text: string, heldBy: string | null = null) => ({
   retryAt: null,
   posted: false,
   sender: null,
+  sendAt: null,
 })
 const three = [queued('q1', 'first'), queued('q2', 'second'), queued('q3', 'third')]
 /** No Send now is on its way and no call runs. */
 const unsent = { sends: {}, sendingAll: null, landed: [], wait: null }
 const row = (id: string) => Locator.attr('data-queued', id)
 /** What the card tells the panel after a read that changed what waits. */
-const read = (...ids: ReadonlyArray<string>) => QueueEvents.Read({ ids: [...ids], sendable: ids.length })
+const read = (...ids: ReadonlyArray<string>) => QueueEvents.Read({ ids: [...ids], sendable: ids.length, scheduled: [] })
 /** The same where Send all sends fewer: some already failed, or none since the running turn refused the first. */
-const readSending = (sendable: number, ...ids: ReadonlyArray<string>) => QueueEvents.Read({ ids: [...ids], sendable })
+const readSending = (sendable: number, ...ids: ReadonlyArray<string>) => QueueEvents.Read({ ids: [...ids], sendable, scheduled: [] })
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
 const list = Locator.attr('data-part', 'queue-list')
 
@@ -119,7 +120,7 @@ describe('the queue in the composer stack', () => {
       s.expect(sendAll).toBeAbsent()
       s.expect(Locator.attr('data-queue-action', 'merge-all')).toHaveText('Merge all')
       s.subscription(key, QueueMessage.Loaded({ messages: three.map(row => ({ ...row, grouped: true })), paused: false, held: null })).emitted(
-        QueueEvents.Read({ grouped: true, ids: ['q1', 'q2', 'q3'], sendable: 0 }),
+        QueueEvents.Read({ grouped: true, ids: ['q1', 'q2', 'q3'], sendable: 0, scheduled: [] }),
       )
       s.expect(Locator.attr('data-queue-action', 'split')).toHaveText('Split')
       s.expect(sendAll).toBeAbsent()
@@ -856,6 +857,23 @@ describe('the queue in the composer stack', () => {
       s.expect(Locator.inside(row('q1'), writer)).toHaveText('Bea')
       s.expect(row('q1')).toHaveAttribute('aria-label', /^Queued 1 of 2, from Bea: from the guest/u)
       s.expect(Locator.inside(row('q2'), writer)).toBeAbsent()
+    }),
+  )
+
+  it.effect('a scheduled message is no row of the queue: the panel gets it with its time, soonest first, and its writer', () =>
+    Effect.gen(function* () {
+      const key = Subscription.keyOf('queue', ['t1', 'v1'])
+      const s = yield* drawn([])
+      const later = (id: string, sendAt: number) => ({ ...queued(id, `at ${sendAt}`), state: 'scheduled' as const, sendAt })
+      const theirs = { ...later('s2', 9_000), sender: { id: 'guest:inv_t:1', kind: 'human' as const } }
+      const card = (id: string, sendAt: number, from: string | null) => ({ id, text: `at ${sendAt}`, sendAt, from, carries: '' })
+      s.subscription(key, QueueMessage.Loaded({ messages: [theirs, queued('q1', 'next'), later('s1', 5_000)], paused: false, held: null }))
+        .emitted(QueueEvents.Read({ ids: ['s2', 'q1', 's1'], sendable: 1, scheduled: [card('s1', 5_000, null), card('s2', 9_000, null)] }))
+        .expectMount(queueDrag)
+      s.expect(Locator.attr('data-queued')).toHaveCount(1)
+      s.subscription(key, QueueMessage.Named({ writers: { 'guest:inv_t:1': 'Bea' } })).emitted(
+        QueueEvents.Read({ ids: ['q1', 's1', 's2'], sendable: 1, scheduled: [card('s1', 5_000, null), card('s2', 9_000, 'Bea')] }),
+      )
     }),
   )
 })

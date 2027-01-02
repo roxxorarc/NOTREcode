@@ -529,4 +529,33 @@ describe('a message with pictures sent while a turn runs', () => {
     const both = send(editing, ThreadViewMessage.RestoredQueued({ text: 'first', files: [], place: 3 })).model
     assert.strictEqual(both.queuePlace, 3, 'two edited messages in one draft take the place nearer the front')
   })
+
+  it('a message scheduled on an idle thread leaves the box with its files, and an edit puts it back with its time', () => {
+    const sendAt = new Date(2099, 0, 4, 9).getTime()
+    const idle: ThreadViewModel = { ...running(), busy: false, runId: '' }
+    const pressed = send(idle, ThreadViewMessage.SubmittedLater({ sendAt }))
+    assert.deepStrictEqual(names(pressed), ['QueueTurn'], 'nothing is sent now')
+    assert.deepInclude(argsOf(pressed.commands[0]), { text: 'what is wrong in @Image1', files: [picture], sendAt })
+    assert.deepStrictEqual([pressed.model.draft, pressed.model.pending], ['', []])
+
+    const id = pressed.model.queuing[0]?.id ?? ''
+    const row = { id, text: 'what is wrong in @Image1', sendAt, from: null, carries: '1 image' }
+    const read = send(
+      send(pressed.model, ThreadViewMessage.QueuedMessage({ threadId: 't1', id })).model,
+      ThreadViewMessage.ReadQueue({ ids: [id], sendable: 0, scheduled: [row] }),
+    )
+    assert.deepStrictEqual([read.model.queuing, read.model.scheduled], [[], [row]], 'the stored row takes its place')
+
+    const back = send(read.model, ThreadViewMessage.RestoredQueued({ text: row.text, files: [picture], place: null, sendAt })).model
+    assert.deepStrictEqual([back.draft.trim(), back.pending, back.laterAt], [row.text, [picture], sendAt])
+    assert.include(back.notice, 'Not scheduled any more')
+  })
+
+  it('refuses to schedule while a file is still being prepared, and keeps the draft and the time', () => {
+    const sendAt = new Date(2099, 0, 4, 9).getTime()
+    const step = send({ ...running(), preparing: 1 }, ThreadViewMessage.SubmittedLater({ sendAt }))
+    assert.deepStrictEqual(names(step), [])
+    assert.deepStrictEqual([step.model.draft, step.model.pending, step.model.laterAt], [running().draft, [picture], sendAt])
+    assert.include(step.model.notice, 'still being prepared')
+  })
 })

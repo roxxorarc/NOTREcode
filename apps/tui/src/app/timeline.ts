@@ -176,6 +176,8 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       )
       const author = message.author.id === input.me ? undefined : message.author.id
       if (text.trim() !== '' || files.length > 0) items.push({ _tag: 'User', key: message.id, author, text, steer: input.steers[message.id], files })
+      const late = TerminalMessages.sentLate(message)
+      if (late !== undefined) items.push({ _tag: 'Notice', key: `${message.id}:late`, text: late })
       continue
     }
     const author = nameOf(message.author.id, input.names)

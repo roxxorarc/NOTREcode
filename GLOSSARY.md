@@ -22,6 +22,7 @@ per concept](PRINCIPLES.md#one-word-per-concept).
 | A subagent whose work ended well                                   | finished                         | succeeded, completed, done                                 |
 | A turn that waits for a free slot to start                         | in line                          | queued (that is a message)                                 |
 | A message that waits until the agent can take it                   | queued                           | in line (that is a turn)                                   |
+| A message that waits for a time its sender chose                   | scheduled                        | delayed, postponed; queued (no turn holds it)              |
 | The isolated checkout a thread works in                            | workspace                        | worktree, except git's own "New worktree"                  |
 | A workspace no process uses and nobody wrote to lately             | quiet                            | stale, safe (nobody checked what it holds)                 |
 | A capability package installed into the harness                    | plugin                           | extension (of the harness), `add-on`, `addon`              |

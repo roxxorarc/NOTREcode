@@ -18,7 +18,7 @@ const kernelFor = (id: string) => {
 }
 
 describe('the thread scenes', () => {
-  it('declares one scene per state of the list, the phone, the Messages list and the folded rail in 0, 3 and 12 threads', () => {
+  it('declares one scene per state of the list, the phone, the Messages list, the folded rail in 0, 3 and 12 threads, and Send later', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/threads/ui/scenes.ts', scenes }]).toSorted(), [
       'threads-empty',
       'threads-error',
@@ -30,6 +30,8 @@ describe('the thread scenes', () => {
       'threads-rail-none',
       'threads-rail-three',
       'threads-rail-twelve',
+      'threads-send-later',
+      'threads-send-later-phone',
     ])
   })
 

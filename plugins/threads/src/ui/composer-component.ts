@@ -6,6 +6,8 @@ import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@not
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { ComposerEditor, defineComposerEditor, inFront } from '@notrecode/threads/web/composer-editor'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
@@ -47,6 +49,8 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
+  /** Cmd/Ctrl+Shift+Enter: the page asks for a time to send the message at. */
+  AskedLater: {},
   /** Cmd/Ctrl went down or up over the field. */
   ModifierHeld: { held: Schema.Boolean },
   /** The form's submit: the composer bar's Send seat while a question waits. */
@@ -454,6 +458,10 @@ export const Composer = ComposerDef.make({
     Submitted: $ => send($, ComposerEvents.Submitted()),
     SubmittedNow: $ => send($, ComposerEvents.SubmittedNow()),
     SubmittedQueue: $ => send($, ComposerEvents.SubmittedQueue()),
+    AskedLater: $ => {
+      composerRequest({ _tag: 'RunPage', command: { id: pageCommandId('composer.sendlater'), input: {} } })
+      return $.evolve({})
+    },
     // Only the bar's Send seat submits the form, and while a question waits it queues what it does not answer.
     SubmittedForm: $ => send($, $.model.facts.answerWait ? ComposerEvents.SubmittedQueue() : ComposerEvents.Submitted()),
     SharedRevision: ($, { draftId, seq }) => $.emit(ComposerEvents.SharedRevision({ draftId, seq })),
@@ -586,6 +594,7 @@ export const Composer = ComposerDef.make({
                 const queue = ComposerMessage.SubmittedQueue()
                 const steer = ComposerMessage.SubmittedNow()
                 if (key === 'Enter' && alt && !shift && facts.busy) return facts.busyEnter === 'queue' ? steer : queue
+                if (key === 'Enter' && shift && !alt && (meta || ctrl)) return ComposerMessage.AskedLater()
                 if (key !== 'Enter' || shift || alt) return undefined
                 if (facts.busy && (meta || ctrl)) return facts.busyEnter === 'queue' && model.draft.trim() !== '' ? steer : ComposerMessage.SubmittedNow()
                 if (!facts.busy) return ComposerMessage.Submitted()

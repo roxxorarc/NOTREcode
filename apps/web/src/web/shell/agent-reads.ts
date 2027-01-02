@@ -108,6 +108,7 @@ const views: AgentReads = {
               ...(attachments.length === 0 ? {} : { attachments }),
               ...(input.annotations === undefined ? {} : { annotations: input.annotations }),
               ...(input.place === undefined ? {} : { place: input.place }),
+              ...(input.sendAt === undefined ? {} : { sendAt: input.sendAt }),
             },
             options,
           ),
@@ -123,6 +124,7 @@ const views: AgentReads = {
               ? null
               : {
                   text: answer.removed.text,
+                  sendAt: answer.removed.sendAt,
                   attachments: answer.removed.attachments.filter(part => part._tag === 'AttachmentRef' || part._tag === 'Extension'),
                 },
         })),

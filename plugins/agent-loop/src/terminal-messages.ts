@@ -1,4 +1,5 @@
 import type { Message } from '@notrecode/threads/contracts'
+import { ScheduledLates } from '@notrecode/threads/scheduled-late'
 import { ContextReminder } from './context-reminder.ts'
 import { QuestionAnswers } from './question-answers.ts'
 import { SubagentQuestions } from './subagent-question.ts'
@@ -16,4 +17,7 @@ export class TerminalMessages {
 
   /** Who asks, each question and its choices, undefined when the message is no question of a subagent. */
   static readonly subagentQuestion = (parts: Message['parts']): string | undefined => SubagentQuestions.linesFor(parts)
+
+  /** That a scheduled message went out late, undefined for every other message. */
+  static readonly sentLate = (message: Pick<Message, 'at' | 'parts'>): string | undefined => ScheduledLates.lineOf(message)
 }

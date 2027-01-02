@@ -1917,7 +1917,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             message.message.message._tag === 'ComposerTyped' ||
             message.message.message._tag === 'Submitted' ||
             message.message.message._tag === 'SubmittedNow' ||
-            message.message.message._tag === 'SubmittedQueue')
+            message.message.message._tag === 'SubmittedQueue' ||
+            message.message.message._tag === 'SubmittedLater')
         const base = renamed?.model ?? left?.model ?? asked
         const kept =
           typed && model.panels.layout.panels[message.key]?.preview === true ? update(base, toPanels(LayoutMessage.KeptTab({ panel: message.key }))) : null

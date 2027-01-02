@@ -291,6 +291,15 @@ export default defineScenes({
       fixtures: messagesFixtures,
       picture: 'message-list',
     },
+    // Send later's dialog reads nothing: its times come from the page's clock.
+    {
+      id: 'threads-send-later',
+      label: 'When a message is sent: in 1 hour, this evening, tomorrow morning, or a date and time',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [],
+    },
+    { id: 'threads-send-later-phone', label: 'The same dialog on a phone', state: 'phone', viewport: 'phone', fixtures: [] },
     // Over a folded sidebar's rail (`plugins/threads/src/ui/rail-threads.ts`): what a person loses sight of when the list
     // folds away, in 0, 3 and 12 threads — the last one showing how the rail says how many it leaves out.
     {

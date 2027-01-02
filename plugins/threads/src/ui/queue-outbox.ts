@@ -16,6 +16,8 @@ export const QueueEntry = Schema.Struct({
   text: Schema.String,
   files: Schema.Array(Pending),
   place: Schema.NullOr(Schema.Int),
+  /** When it is to be sent (ms since the epoch), for a message scheduled with Send later; null otherwise. */
+  sendAt: Schema.NullOr(Schema.Number),
   annotations: Schema.Array(Schema.String),
   /** Who pressed it, `''` while the page does not know. */
   person: Schema.String,
@@ -41,6 +43,8 @@ const Body = Schema.Struct({
   files: Schema.Array(Pending),
   place: Schema.NullOr(Schema.Int),
   annotations: Schema.Array(Schema.String),
+  /** Left out for a message that is not scheduled. */
+  sendAt: Schema.optionalKey(Schema.Number),
   lost: Schema.Int,
 })
 
@@ -63,6 +67,7 @@ const read = (threadId: string): ReadonlyArray<QueueEntry> =>
     ? []
     : store.read(threadId).map(({ id, person, at, body }) => ({
         ...body,
+        sendAt: body.sendAt ?? null,
         id,
         person,
         at,
@@ -73,8 +78,13 @@ const read = (threadId: string): ReadonlyArray<QueueEntry> =>
       }))
 
 const written = (threadId: string, entry: QueueEntry): QueueEntry => {
-  const { id, person, at, text, files, place, annotations } = entry
-  const whole: OutboxEntry<typeof Body.Type> = { id, person, at, body: { text, files, place, annotations, lost: entry.lost } }
+  const { id, person, at, text, files, place, annotations, sendAt } = entry
+  const whole: OutboxEntry<typeof Body.Type> = {
+    id,
+    person,
+    at,
+    body: { text, files, place, annotations, lost: entry.lost, ...(sendAt === null ? {} : { sendAt }) },
+  }
   if (store.put(threadId, whole)) return { ...entry, kept: true }
   if (files.length === 0) return entry
   // The words matter most: they are kept alone, and the row says what is missing.

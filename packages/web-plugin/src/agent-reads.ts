@@ -179,6 +179,8 @@ interface RemovedQueued {
   readonly removed: {
     readonly text: string
     readonly attachments: ReadonlyArray<QueuedAttachment | { readonly _tag: 'Extension'; readonly kind: string; readonly data: unknown }>
+    /** The time it was scheduled for, null when it only waited in the queue. */
+    readonly sendAt: number | null
   } | null
   readonly place: number | null
 }
@@ -212,6 +214,8 @@ interface AgentQueueReads {
       readonly clientId?: string
       /** Where an edited message stood before it was taken out (`RemovedQueued.place`): it goes back there. */
       readonly place?: number
+      /** When it is sent (ms since the epoch); left out, it waits in the queue. */
+      readonly sendAt?: number
     },
     options?: CallOptions,
   ): Effect.Effect<unknown, unknown>

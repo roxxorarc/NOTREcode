@@ -359,7 +359,10 @@ export class ThreadSend {
       })
       .pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error), text }))))
 
-  static readonly queueTurn = (client: typeof KernelClient.Service, { threadId, id, text, files, annotations, claim, place, again, withdraw }: QueueInput) => {
+  static readonly queueTurn = (
+    client: typeof KernelClient.Service,
+    { threadId, id, text, files, annotations, claim, place, sendAt, again, withdraw }: QueueInput,
+  ) => {
     if (withdraw === true)
       return Stream.fromEffect(
         unconfirmedChunk.pipe(
@@ -385,6 +388,7 @@ export class ThreadSend {
               ...(attachments.length === 0 ? {} : { attachments }),
               ...naming(taken),
               ...(place === null ? {} : { place }),
+              ...(sendAt === null ? {} : { sendAt }),
             },
             correlated(id),
           )

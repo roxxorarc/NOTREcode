@@ -40,6 +40,7 @@ export const pageRefusedStrokes: ReadonlyArray<string> = [
     'Escape',
     'Mod+.',
     'Mod+Enter',
+    'Mod+Shift+Enter',
     'Alt+Enter',
     'Shift+Enter',
     ...['A', 'C', 'F', 'L', 'N', 'Q', 'R', 'T', 'V', 'W', 'X', 'Z'].map(key => `Mod+${key}`),

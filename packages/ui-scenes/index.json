@@ -51178,6 +51178,20 @@
         "picture": "message-list"
       },
       {
+        "id": "threads-send-later",
+        "label": "When a message is sent: in 1 hour, this evening, tomorrow morning, or a date and time",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "threads-send-later-phone",
+        "label": "The same dialog on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": []
+      },
+      {
         "id": "threads-rail-none",
         "label": "Folded sidebar with nothing running and nothing waiting",
         "state": "empty",

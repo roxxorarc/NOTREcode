@@ -77,6 +77,7 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
         action: 'Steer the running turn now, or interrupt it and send now when Enter steers',
         commands: ['page.agentloop.interrupt', 'page.composer.send'],
       },
+      { keys: ['Mod', 'Shift', 'Enter'], action: 'Send the message later, at a time you choose', commands: ['page.composer.sendlater'] },
     ],
   },
   {

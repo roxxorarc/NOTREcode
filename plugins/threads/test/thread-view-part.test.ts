@@ -464,7 +464,7 @@ describe('thread view messages', () => {
 
     const started = send(pressed.model, ThreadViewMessage.StartedRun({ runId: 'run-1' }))
     assert.strictEqual(started.model.draft, '', 'the first send’s ack clears what it sent')
-    assert.deepStrictEqual(argsOf(started.commands[0]), { threadId: 't1', id, text: 'and the logout', files: [], annotations: [], place: null })
+    assert.deepStrictEqual(argsOf(started.commands[0]), { threadId: 't1', id, text: 'and the logout', files: [], annotations: [], place: null, sendAt: null })
     const queued = send(started.model, ThreadViewMessage.QueuedMessage({ threadId: 't1', id })).model
     assert.strictEqual(queued.queued, 1, 'the dock’s queue part reads itself again')
 
