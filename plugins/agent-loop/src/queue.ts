@@ -567,6 +567,30 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     })
 
   /**
+   * A send that nothing can answer yet (`NothingToRun`: the turn the message would join has ended, and the thread starts
+   * nothing now) is not a refused one: its message reached the thread, so the row goes and the next turn that can start
+   * reads it, as `runPosted` already settles a posted message. Marked `failed` instead, a child moved to another program
+   * kept no message a person had queued for it, and nothing sent it again.
+   */
+  const nothingToRunYet = (row: Row, claimed: Claim, error: Refusal) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const [posted] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })).messages
+      if (posted !== undefined) {
+        yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND thread_id = ${row.thread_id} AND (state != 'sending' OR sending_until = ${claimed.until})`
+
+        return
+      }
+      // Nothing reached the thread, so it keeps its place in line for the next turn that can take it.
+      yield* Effect.flatMap(LastTurn.of(row.thread_id), last =>
+        Option.match(last, {
+          onNone: () => refused(row, claimed, error),
+          onSome: held => stillQueued({ row, claimed, heldBy: held.runId, copy: undefined, why: 'no turn can answer this message yet' }).pipe(Effect.asVoid),
+        }),
+      )
+    })
+
+  /**
    * Settles a row whose send was refused. Refused for now, it goes back first in line with the time of its next try,
    * until the waits run out; otherwise it is `failed` with who refused and why. Either way it keeps the seq of a message
    * the send had posted, so no later send posts it again. Only a row this send still holds: one put back waits its turn.
@@ -691,7 +715,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
               )
             : Effect.void,
         ),
-        Effect.tapError(error => refused(row, claimed, error).pipe(Effect.ignore)),
+        Effect.tapError(error =>
+          error._tag === 'NothingToRun' ? nothingToRunYet(row, claimed, error).pipe(Effect.ignore) : refused(row, claimed, error).pipe(Effect.ignore),
+        ),
       )
       if ('heldBy' in sent)
         return yield* stillQueued({
