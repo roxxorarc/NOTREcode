@@ -20,6 +20,7 @@ import {
   delegationActivity,
   delegationCallSubagents,
   delegationChildThreads,
+  delegationChildrenOf,
   DelegationFailure,
   delegationResolve,
   delegationRunning,
@@ -374,6 +375,34 @@ describe("reading a coordinator's children in batches", () => {
           }),
         )
         assert.deepStrictEqual(yield* kernel.invoke(delegationChildThreads, { threadId: 'nobody', limit: 5 }), { threads: [] })
+      }),
+    ),
+  )
+
+  it.live('names the children of several threads in one read, and none for a thread that has none', () =>
+    withKernel(kernel =>
+      Effect.gen(function* () {
+        const threads = yield* seed({ children: 4, states: ['completed'], runs: 1 })
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO delegations ${sql.insert({
+          child_thread: 'other-child',
+          parent_thread: 'other',
+          run_id: 'no-such-run',
+          agent: 'worker',
+          title: 'other',
+          task: 'a task',
+          depth: 1,
+          created_at: 0,
+          reported_at: 1,
+        })}`
+        const order = (left: { readonly thread: string; readonly child: string }, right: { readonly thread: string; readonly child: string }) =>
+          `${left.thread} ${left.child}`.localeCompare(`${right.thread} ${right.child}`)
+        const read = yield* kernel.invoke(delegationChildrenOf, { threads: [parent, 'other', 'nobody'] })
+        assert.deepStrictEqual(
+          read.children.toSorted(order),
+          [...threads.map(child => ({ thread: parent, child })), { thread: 'other', child: 'other-child' }].toSorted(order),
+        )
+        assert.deepStrictEqual(yield* kernel.invoke(delegationChildrenOf, { threads: [] }), { children: [] })
       }),
     ),
   )

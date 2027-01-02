@@ -152,6 +152,7 @@ delegation.activity
 delegation.callSubagents
 delegation.childCounts
 delegation.childThreads
+delegation.childrenOf
 delegation.fill
 delegation.lineage
 delegation.pageTurnChildren

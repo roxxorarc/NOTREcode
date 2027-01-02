@@ -142,6 +142,16 @@ export const delegationChildCounts = defineOperation({
   error: DelegationError,
 })
 
+/** The threads each of these threads delegated to, by id alone: one grouped read for a whole page of threads. */
+export const delegationChildrenOf = defineOperation({
+  id: 'delegation.childrenOf',
+  kind: 'query',
+  description: 'Internal to the workstream board: the threads each of these threads delegated to, in one grouped read. Not exposed. Read-only.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({ children: Schema.Array(Schema.Struct({ thread: Schema.String, child: Schema.String })) }),
+  error: DelegationError,
+})
+
 /** The threads a thread delegated to, by id alone: `agent.children` describes each child, which reads its runs and its last answer. */
 export const delegationChildThreads = defineOperation({
   id: 'delegation.childThreads',
@@ -690,6 +700,7 @@ export const operations = [
   agentChildren,
   delegationChildCounts,
   delegationChildThreads,
+  delegationChildrenOf,
   delegationLineage,
   delegationFill,
   delegationActivity,

@@ -315,6 +315,13 @@ const childThreads = defineOperation({
   input: Schema.Struct({ threadId: Schema.String, limit: Schema.Int }),
   output: Schema.Struct({ threads: Schema.Array(Schema.String) }),
 })
+const delegationChildren = defineOperation({
+  id: 'delegation.childrenOf',
+  kind: 'query',
+  description: 'The threads each of these threads delegated to.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ children: Schema.Array(Schema.Struct({ thread: Schema.String, child: Schema.String })) }),
+})
 const integrationQueue = defineOperation({
   id: 'integrations.list',
   kind: 'query',
@@ -331,11 +338,13 @@ const threadsStandIn = (input: {
   readonly working?: ReadonlyArray<string>
   readonly armed?: ReadonlyArray<string>
   readonly landing?: ReadonlyArray<string>
+  /** Bumped by every read that answers about the children of the threads asked about. */
+  readonly reads?: { childReads: number }
 }) =>
   definePlugin({
     id: 'threads-stand-in',
     version: '1.0.0',
-    operations: [placementFacts, childCounts, childThreads, integrationQueue],
+    operations: [placementFacts, childCounts, childThreads, delegationChildren, integrationQueue],
     setup: Effect.succeed([
       contribute(placementFacts).impl({
         name: 'base',
@@ -358,7 +367,22 @@ const threadsStandIn = (input: {
       contribute(childThreads).impl({
         name: 'base',
         strength: 'default',
-        run: asked => Effect.succeed({ threads: childrenOf(input.parents, asked.threadId) }),
+        run: asked =>
+          Effect.sync(() => {
+            if (input.reads !== undefined) input.reads.childReads += 1
+            return { threads: childrenOf(input.parents, asked.threadId) }
+          }),
+      }),
+      contribute(delegationChildren).impl({
+        name: 'base',
+        strength: 'default',
+        run: asked =>
+          Effect.sync(() => {
+            if (input.reads !== undefined) input.reads.childReads += 1
+            return {
+              children: asked.threads.flatMap(thread => childrenOf(input.parents, thread).map(child => ({ thread, child }))),
+            }
+          }),
       }),
       contribute(integrationQueue).impl({
         name: 'base',
@@ -398,6 +422,69 @@ describe('a request in progress has somebody working on it', () => {
     Effect.gen(function* () {
       const links: Links = { worker: ['aaaa0001'], one: ['aaaa0001'], two: ['aaaa0001'] }
       assert.deepStrictEqual(yield* inProgress(links, { parents: { one: 'worker', two: 'worker' }, working: ['worker'] }), ['aaaa0001'])
+    }),
+  )
+})
+
+/** A hand-out whose six asks are worked on by two helpers each: three threads that hand their requests to others. */
+const handout = [
+  '---',
+  'work: workstream',
+  'id: ws102031',
+  '---',
+  '# Handed out',
+  '',
+  '- [ ] Hand the review to two helpers ^aaaa0101',
+  '- [ ] Hand the theme to two helpers ^bbbb0102',
+  '- [ ] Hand the palette to two helpers ^cccc0103',
+  '- [ ] Hand the sound to two helpers ^dddd0104',
+  '- [ ] Hand the landing to two helpers ^eeee0105',
+  '- [ ] Hand the recap to two helpers ^ffff0106',
+  '',
+].join('\n')
+
+describe('the board reads about the children of the threads it hands requests to', () => {
+  type Links = Readonly<Record<string, readonly [string, ...string[]]>>
+
+  /** One build of the asks listing: what it read about children, and which asks it read as in progress. */
+  const build = (links: Links, threads: Parameters<typeof threadsStandIn>[0]) =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      return yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.writeFileString(path.join(scratch.root, 'plans', 'work', 'handout.md'), handout)
+        const reads = { childReads: 0 }
+        const kernel = yield* makeKernel([threadsStandIn({ ...threads, reads }), workstreamPlugin()])
+        yield* Effect.forEach(Object.entries(links), ([threadId, nodes]) => kernel.invoke(workstreamLink, { root: scratch.root, threadId, nodes }))
+        const before = reads.childReads
+        const list = yield* kernel.invoke(workstreamAsksList, { root: scratch.root, stage: ['in-progress'] })
+
+        return { childReads: reads.childReads - before, rows: ids(list.rows) }
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+  /** Three threads hand their requests to two helpers each, so each of them is an orchestrator. */
+  const handedOut: Links = {
+    'lead-one': ['aaaa0101', 'bbbb0102'],
+    'lead-two': ['cccc0103', 'dddd0104'],
+    'lead-three': ['eeee0105', 'ffff0106'],
+    one: ['aaaa0101'],
+    two: ['bbbb0102'],
+    three: ['cccc0103'],
+    four: ['dddd0104'],
+    five: ['eeee0105'],
+    six: ['ffff0106'],
+  }
+  const parents = { one: 'lead-one', two: 'lead-one', three: 'lead-two', four: 'lead-two', five: 'lead-three', six: 'lead-three' }
+  const leads = ['lead-one', 'lead-two', 'lead-three']
+
+  it.effect('every orchestrator’s children are read in one call, and the same threads count as orchestrators', () =>
+    Effect.gen(function* () {
+      const built = yield* build(handedOut, { parents, working: leads })
+
+      assert.strictEqual(built.childReads, Math.ceil(Object.keys(handedOut).length / 100), 'one grouped read answers for every thread on the page')
+      assert.deepStrictEqual(built.rows, [], 'a thread that hands its request to helpers never reads as working on it')
     }),
   )
 })

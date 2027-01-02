@@ -94,6 +94,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'delegation.childrenOf',
+    reason: 'Internal to the workstream board: the threads each of these threads delegated to, in one grouped read; not a tool of its own',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'delegation.childThreads',
     reason: 'Internal to `goals.brief`: the threads a thread delegated to, by id alone; agent.children is the exposed read',
   },

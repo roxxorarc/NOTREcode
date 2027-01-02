@@ -500,7 +500,7 @@ const decodeFacts = Schema.decodeUnknownOption(
   }),
 )
 const decodeChildCounts = Schema.decodeUnknownOption(Schema.Struct({ counts: Schema.Array(Schema.Struct({ thread: Schema.String, count: Schema.Int })) }))
-const decodeChildThreads = Schema.decodeUnknownOption(Schema.Struct({ threads: Schema.Array(Schema.String) }))
+const decodeChildrenOf = Schema.decodeUnknownOption(Schema.Struct({ children: Schema.Array(Schema.Struct({ thread: Schema.String, child: Schema.String })) }))
 const decodeLandings = Schema.decodeUnknownOption(
   Schema.Struct({
     rows: Schema.Array(
@@ -1804,8 +1804,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       /**
        * The linked threads that hand requests to others: the threads they delegated to hold two or more different requests.
        * Such a thread is always busy, so its state says nothing about one request (orchestrator, 2026-12-25). A thread that
-       * splits its own request among helpers is no orchestrator. One read per hundred threads counts their children, and
-       * only a thread with two or more has them listed, archived ones too.
+       * splits its own request among helpers is no orchestrator. Two grouped reads answer for the whole page, a hundred
+       * threads each: how many children each thread has, then the ids of those children for the threads with two or more.
        */
       const orchestratorsOf = (links: ReadonlyArray<{ readonly threadId: string; readonly nodeId: string }>) =>
         Effect.gen(function* () {
@@ -1816,17 +1816,16 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.map(readOptional('delegation.childCounts', { threads }), result => Option.flatMap(result, decodeChildCounts)),
           )
           const several = counted.flatMap(page => (Option.isNone(page) ? [] : page.value.counts.filter(each => each.count > 1).map(each => each.thread)))
-          const found = yield* Effect.forEach(
-            several,
-            threadId =>
-              Effect.map(readOptional('delegation.childThreads', { threadId, limit: 1000 }), result => {
-                const children = Option.match(Option.flatMap(result, decodeChildThreads), { onNone: () => [], onSome: value => value.threads })
-                return new Set(children.flatMap(child => [...(requests.get(child) ?? [])])).size > 1 ? [threadId] : []
-              }),
-            { concurrency: 4 },
+          const grouped = yield* Effect.forEach(Array.chunksOf(several, 100), threads =>
+            Effect.map(readOptional('delegation.childrenOf', { threads }), result => Option.flatMap(result, decodeChildrenOf)),
           )
+          const children = new Map<string, Array<string>>()
+          for (const page of grouped) {
+            if (Option.isNone(page)) continue
+            for (const { thread, child } of page.value.children) children.set(thread, [...(children.get(thread) ?? []), child])
+          }
 
-          return new Set(found.flat())
+          return new Set(several.filter(thread => new Set((children.get(thread) ?? []).flatMap(child => [...(requests.get(child) ?? [])])).size > 1))
         })
 
       /** The board's one read: every project's rows, narrowed by the input's filters, plus the groups and counts a channel prints. */

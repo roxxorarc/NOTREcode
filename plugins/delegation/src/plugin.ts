@@ -76,6 +76,7 @@ import {
   delegationActivity,
   delegationChildCounts,
   delegationChildThreads,
+  delegationChildrenOf,
   delegationLineage,
   delegationFill,
   DelegationFailure,
@@ -851,6 +852,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           for (const row of rows) if (readable.has(row.child_thread)) counts.set(row.parent_thread, (counts.get(row.parent_thread) ?? 0) + 1)
 
           return counts
+        })
+
+      /** The threads each of these threads delegated to, oldest first: one read for a whole page of threads. */
+      const childrenOf = (input: typeof delegationChildrenOf.input.Type) =>
+        Effect.gen(function* () {
+          const children: Array<{ readonly thread: string; readonly child: string }> = []
+          if (input.threads.length > 0) {
+            const rows = yield* sql<{ readonly parent_thread: string; readonly child_thread: string }>`
+              SELECT parent_thread, child_thread FROM delegations WHERE ${sql.in('parent_thread', input.threads)}
+              ORDER BY created_at, rowid`.pipe(Effect.mapError(storage('read delegations')))
+            for (const row of rows) children.push({ thread: row.parent_thread, child: row.child_thread })
+          }
+
+          return { children }
         })
 
       /** The newest `limit` threads this thread delegated to, oldest first, as `agent.children` orders them. */
@@ -4462,6 +4477,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           run: input => Effect.map(childCounts(input.threads), counts => ({ counts: [...counts].map(([thread, count]) => ({ thread, count })) })),
         }),
         contribute(delegationChildThreads).impl({ name: 'threads', run: childThreads }),
+        contribute(delegationChildrenOf).impl({ name: 'threads', run: childrenOf }),
         contribute(delegationLineage).impl({
           name: 'threads',
           run: input =>
