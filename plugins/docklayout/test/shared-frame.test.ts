@@ -190,7 +190,7 @@ describe('a plugin panel that shares its values', () => {
     Effect.gen(function* () {
       const board = yield* mountBoard({ shared: { kind: 'board' }, params: { threadId: 't1' } })
       expect((yield* appeared(board.element, '[data-wb-frame-notice]')).textContent).toBe(
-        'Changes here are not saved: this page cannot keep a plugin panel’s values. Update the web app.',
+        'Not saved: this page cannot keep a plugin panel’s values. Update the web app.',
       )
     }).pipe(Effect.scoped, Effect.provide(services)),
   )

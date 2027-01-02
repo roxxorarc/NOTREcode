@@ -35,9 +35,7 @@ type ContextDelta = typeof ContextDelta.Type
 
 /** A plugin's own summary in the reader's words: "2 changes since 9:30", the time at `now`'s zone and clock style. */
 const headingOf = (summary: typeof PanelSummary.Type, now: number): string =>
-  `${TextKit.plural({ count: summary.count, one: 'change' })}${
-    summary.since === undefined ? '' : ` since ${TextKit.clock({ at: summary.since, now })}`
-  }`
+  `${TextKit.plural({ count: summary.count, one: 'change' })}${summary.since === undefined ? '' : ` since ${TextKit.clock({ at: summary.since, now })}`}`
 
 /** One entry in a person's words: what changed, without the plugin's bookkeeping, and without a summary's heading. */
 const labelOf = (entry: { readonly kind: string; readonly key: string }): string => {
@@ -52,14 +50,13 @@ const labelOf = (entry: { readonly kind: string; readonly key: string }): string
 }
 
 /** What an entry is called in a person's words: the heading of a plugin's own summary, or the label of its kind. */
-const nameOf = (
-  entry: { readonly kind: string; readonly key: string; readonly summary?: typeof PanelSummary.Type | undefined },
-  now: number,
-): string => (entry.summary === undefined ? labelOf(entry) : headingOf(entry.summary, now))
+const nameOf = (entry: { readonly kind: string; readonly key: string; readonly summary?: typeof PanelSummary.Type | undefined }, now: number): string =>
+  entry.summary === undefined ? labelOf(entry) : headingOf(entry.summary, now)
 
 /** The labels of a delta, once each, in order. */
-const labelsOf = (delta: ContextDelta, now: number): ReadonlyArray<string> =>
-  [...new Set([...delta.changed, ...delta.removed].map(entry => nameOf(entry, now)))]
+const labelsOf = (delta: ContextDelta, now: number): ReadonlyArray<string> => [
+  ...new Set([...delta.changed, ...delta.removed].map(entry => nameOf(entry, now))),
+]
 
 /**
  * How a person reads the loop's context reminder: one quiet "Context updated · skill release-notes" line, never its

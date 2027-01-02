@@ -736,15 +736,7 @@ export const RenderCardEvents = IslandEvents
 export const ArtifactRenderCard = RenderCardNoDeps.pipe(
   Component.provide(
     [
-      Layer.mergeAll(
-        LoadCard.layer,
-        TellAgent.layer,
-        AskEdit.layer,
-        UseMine.layer,
-        DismissGaveWay.layer,
-        TakePrepared.layer,
-        ScrollToNewest.layer,
-      ).pipe(
+      Layer.mergeAll(LoadCard.layer, TellAgent.layer, AskEdit.layer, UseMine.layer, DismissGaveWay.layer, TakePrepared.layer, ScrollToNewest.layer).pipe(
         Layer.provideMerge(CardPage.layer),
       ),
     ],

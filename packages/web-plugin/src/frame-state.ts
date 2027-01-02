@@ -22,7 +22,7 @@ export interface FrameStateAt {
   readonly plugin: string
 }
 
-const withoutScripts = 'Changes here are not saved: the panel’s scripts could not run. Reload the page to try again.'
+const withoutScripts = 'Not saved: the panel’s scripts could not run. Reload the page to retry.'
 
 /** A port that answers nothing, and the line that says why. */
 const refused = (line: string): FrameState => ({
@@ -36,17 +36,15 @@ const refused = (line: string): FrameState => ({
  * frame and the line says what to do.
  */
 export const openFrameState = Effect.fnUntraced(function* (at: FrameStateAt): Effect.fn.Return<FrameState, never, KernelClient | Scope.Scope> {
-  if (at.thread === undefined) return refused('Changes here are not saved: this panel keeps its values in a thread. Open it from a thread.')
+  if (at.thread === undefined) return refused('Not saved: this panel keeps its values in a thread. Open it from a thread.')
   const client = yield* KernelClient
   const kinds = yield* client.invoke(sharedPanelsKinds, {}).pipe(Effect.option)
-  if (Option.isNone(kinds)) return refused('Changes here are not saved: the list of shared panels could not be read. Reload the page to try again.')
+  if (Option.isNone(kinds)) return refused('Not saved: the list of shared panels could not be read. Reload the page to retry.')
   const declared = kinds.value.find(kind => kind.kind === at.kind)
   if (declared === undefined)
-    return refused(`Changes here are not saved: no plugin declares the shared panel ${at.kind}. Turn ${at.plugin} on again, or ask its author to declare it.`)
+    return refused(`Not saved: no plugin declares the shared panel ${at.kind}. Turn ${at.plugin} on again, or ask its author to declare it.`)
   if (declared.plugin !== at.plugin)
-    return refused(
-      `Changes here are not saved: the shared panel ${at.kind} belongs to ${declared.plugin}. Ask the author of ${at.plugin} to declare a kind of its own.`,
-    )
+    return refused(`Not saved: the shared panel ${at.kind} belongs to ${declared.plugin}. Ask the author of ${at.plugin} to declare a kind of its own.`)
   const panel = yield* openSharedPanel({ thread: at.thread, kind: at.kind, id: at.id })
   const state = yield* openStatePort(panel)
 

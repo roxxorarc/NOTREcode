@@ -111,7 +111,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
             Effect.provideService(KernelClient, client),
             Effect.orElseSucceed(() => ({
               port: { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined },
-              notice: Stream.succeed('Changes here are not saved: this part of the page did not load. Reload the page to try again.'),
+              notice: Stream.succeed('Not saved: this part of the page did not load. Reload the page to retry.'),
             })),
           ),
       })

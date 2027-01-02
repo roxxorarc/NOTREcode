@@ -389,7 +389,12 @@ describe('the agent hears what somebody else changed', () => {
       // A key, a label and a name each carry a line break or a run of spaces here: none of them draws a second row.
       const kernel = yield* start({}, [
         owner({ writers: 'anyone', reads: { words: [{ start: 'todo/', words: 'ticked' }], hidden: [], picked: 'choice', noun: 'page' } }),
-        spelled(new Map([['alice', 'Alice\nMartin'], ['bob', 'Bob \t Keller']])),
+        spelled(
+          new Map([
+            ['alice', 'Alice\nMartin'],
+            ['bob', 'Bob \t Keller'],
+          ]),
+        ),
         presenceAnswering(() => true),
       ])
       yield* set(kernel, [{ key: 'todo/jack\nets', value: true }])

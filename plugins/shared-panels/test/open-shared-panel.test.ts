@@ -510,7 +510,7 @@ describe('a change that is not saved', () => {
         yield* until(kernel, 'kept', { thread: 't1', kind: 'note', id: 'old' })
         panels.set('old', { panel: 'notes', closed: { text: 'A newer version is open.', superseded: false } })
         yield* refresh
-        assert.strictEqual(yield* old.says('closed'), 'A newer version is open. Changes here are not saved.')
+        assert.strictEqual(yield* old.says('closed'), 'A newer version is open. Not saved.')
         const before = one.sent.length
         yield* old.set('text', 'mine')
         yield* old.shows({ text: 'mine' })

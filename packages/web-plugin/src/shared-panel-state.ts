@@ -533,7 +533,7 @@ export const noticeOf = (state: PanelState): PanelNotice | null => {
   if (Predicate.isNotNull(state.closed))
     return state.closed.superseded
       ? { kind: 'superseded', text: sentence(state.closed.text) }
-      : { kind: 'closed', text: `${sentence(state.closed.text)} Changes here are not saved.` }
+      : { kind: 'closed', text: `${sentence(state.closed.text)} Not saved.` }
   if (state.panel === null) {
     return { kind: 'not-kept', text: 'Not saved. Open the thread again.' }
   }

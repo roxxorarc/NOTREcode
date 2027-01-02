@@ -387,7 +387,7 @@ const frameUrl = (plugin: string, declared: FrameUrlDeclaration) => {
  */
 const sandboxOrigin = 'null'
 
-const stateUnavailable = 'Changes here are not saved: this page cannot keep a plugin panel’s values. Update the web app.'
+const stateUnavailable = 'Not saved: this page cannot keep a plugin panel’s values. Update the web app.'
 
 /**
  * A sandboxed iframe as a body. The frame gets `{ type: 'notre.init', input, theme }` once loaded (its input is the

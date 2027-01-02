@@ -41,7 +41,14 @@ const clockOf = (at: number) => TextKit.clock({ at, now })
  * A part whose plugin wrote the rows a person reads, as shared-panels does: a heading that counts the changes, then one
  * row per change with who and when. The heading is what the closed row and the terminal say.
  */
-const summary = { count: 2, since, rows: [{ text: 'Sam ticked jacket', at: jacket }, { text: 'Lee ticked torch', at: torch }] }
+const summary = {
+  count: 2,
+  since,
+  rows: [
+    { text: 'Sam ticked jacket', at: jacket },
+    { text: 'Lee ticked torch', at: torch },
+  ],
+}
 const head = `2 changes since ${clockOf(since)}`
 const jacketRow = `Sam ticked jacket · ${clockOf(jacket)}`
 const torchRow = `Lee ticked torch · ${clockOf(torch)}`

@@ -67,8 +67,7 @@ export class ReadContext extends Command.Service<ReadContext>()('context-row/Rea
     Effect.gen(function* () {
       const params = yield* IslandParams
 
-      return () =>
-        Effect.map(Clock.currentTimeMillis, now => ContextRowMessage.Loaded({ entries: entriesOf(params['data'] ?? '', now), now }))
+      return () => Effect.map(Clock.currentTimeMillis, now => ContextRowMessage.Loaded({ entries: entriesOf(params['data'] ?? '', now), now }))
     }),
   )
 }

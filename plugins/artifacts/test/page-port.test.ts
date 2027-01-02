@@ -50,7 +50,15 @@ const open = Effect.fnUntraced(function* (device: Device, at: { readonly thread:
     notice: (test: (notice: PanelNotice | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(notice, test)), Option.getOrThrow),
     /** Waits until one of the notices to tell is this one, and returns it: a page that tells nothing never matches. */
     says: (test: (notice: PanelNotice) => boolean) =>
-      Effect.map(Stream.runHead(Stream.filter(Stream.filter(notice, (found): found is PanelNotice => found !== null), test)), Option.getOrThrow),
+      Effect.map(
+        Stream.runHead(
+          Stream.filter(
+            Stream.filter(notice, (found): found is PanelNotice => found !== null),
+            test,
+          ),
+        ),
+        Option.getOrThrow,
+      ),
     /** Waits until the prepared message passes, and returns it. */
     prepared: (test: (text: string | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(prepared, test)), Option.getOrThrow),
     /** Waits until whether the person may only look passes, and returns it. */

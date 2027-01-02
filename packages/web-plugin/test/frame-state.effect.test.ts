@@ -48,7 +48,7 @@ describe('a plugin panel that keeps its values in a shared panel', () => {
     Effect.gen(function* () {
       assert.strictEqual(
         yield* lineOf({ thread: undefined, kind: 'board', id: 'main', plugin: 'graph' }),
-        'Changes here are not saved: this panel keeps its values in a thread. Open it from a thread.',
+        'Not saved: this panel keeps its values in a thread. Open it from a thread.',
       )
     }),
   )
@@ -57,7 +57,7 @@ describe('a plugin panel that keeps its values in a shared panel', () => {
     Effect.gen(function* () {
       assert.strictEqual(
         yield* lineOf({ thread: 't1', kind: 'board', id: 'main', plugin: 'graph' }, []),
-        'Changes here are not saved: no plugin declares the shared panel board. Turn graph on again, or ask its author to declare it.',
+        'Not saved: no plugin declares the shared panel board. Turn graph on again, or ask its author to declare it.',
       )
     }),
   )
@@ -66,7 +66,7 @@ describe('a plugin panel that keeps its values in a shared panel', () => {
     Effect.gen(function* () {
       assert.strictEqual(
         yield* lineOf({ thread: 't1', kind: 'board', id: 'main', plugin: 'sketch' }),
-        'Changes here are not saved: the shared panel board belongs to graph. Ask the author of sketch to declare a kind of its own.',
+        'Not saved: the shared panel board belongs to graph. Ask the author of sketch to declare a kind of its own.',
       )
     }),
   )

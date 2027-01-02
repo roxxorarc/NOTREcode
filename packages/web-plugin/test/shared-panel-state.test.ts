@@ -461,10 +461,7 @@ describe('what a tab keeps of a panel for a reload (^pgkeept5)', () => {
   it('says the browser keeps the changes only once a copy was written', () => {
     const offline = connection(changedTogether(live, [['a', { value: 1, held: false }]], true, false), false)
     assert.strictEqual(noticeOf(offline)?.text, 'Offline. Keep this open to save your changes when you reconnect.')
-    assert.strictEqual(
-      noticeOf({ ...offline, kept: true })?.text,
-      'Offline. Your changes are saved when you reconnect.',
-    )
+    assert.strictEqual(noticeOf({ ...offline, kept: true })?.text, 'Offline. Your changes are saved when you reconnect.')
   })
 })
 

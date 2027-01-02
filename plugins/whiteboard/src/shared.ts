@@ -298,8 +298,7 @@ const boardPanel = (stored: (boardId: string) => Effect.Effect<StoredBoard | und
         if (board === undefined || !isOwner(board.summary, { thread, project })) return undefined
         if (board.summary.deletedAt !== null)
           return { panel: id, closed: { text: 'This board is in Recently deleted. Restore it to draw.', superseded: false } }
-        if (!board.copied)
-          return { panel: id, closed: { text: 'Getting this board ready. Open it again in a moment.', superseded: false } }
+        if (!board.copied) return { panel: id, closed: { text: 'Getting this board ready. Open it again in a moment.', superseded: false } }
         return { panel: id }
       }),
   })
