@@ -1,3 +1,11 @@
+---
+work: plan
+id: pn7rvx3k
+workstream: rcjhw814
+short: Pinned
+audience: internal
+---
+
 # The installed server on `notre serve --pinned` (2026-12-24)
 
 `notre serve --pinned` takes landed plugin and page changes without a restart ([hot-reload.md](../../docs/guide/hot-reload.md)).
@@ -93,6 +101,8 @@ Risks:
 updates: 7 times by a restart and once by a reload in place. A start from source takes about 4 s against 2.5 s, and each
 plugin reloaded for the first time keeps about 20 MB until the next restart. Reopen when most updates can be taken without a
 restart.
+
+- [ ] **NOT STARTED** The live server takes a plugin-only update without a restart: measure a `--pinned` server from a checkout on a fleet host (swap time against the 500 ms budget, open pages, a core-only takeover), then decide way A or keep the bundle. Owner's question: "btw why arent we using the HMR? shouldnt we?" (ask 61bezqqe). Starts again when the orchestrator says so. ^k4p7x2qz
 
 [Runtime hardening](runtime-hardening.md) tracks the launcher (`^b00tmrkr`) and compression at build time (`^c0mpr3ss`).
 The restart measurement (`^warmpage`) and Linux memory check (`^m3mshrt0`) landed. See the December 7 ledger at `e4ba541b`.
