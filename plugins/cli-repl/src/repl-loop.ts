@@ -357,9 +357,10 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
         Effect.gen(function* () {
           const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' })
           yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
+          const now = yield* Clock.currentTimeMillis
           for (const message of [...page.messages].reverse()) {
             // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
-            const reminder = TerminalMessages.notice(message.parts)
+            const reminder = TerminalMessages.notice(message.parts, now)
             if (reminder !== undefined) {
               yield* out.status(reminder)
               continue

@@ -11,6 +11,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '@notrecode/threads/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Match, Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
@@ -179,7 +180,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
     }
     const author = nameOf(message.author.id, input.names)
     // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
-    const reminder = TerminalMessages.notice(message.parts)
+    const reminder = TerminalMessages.notice(message.parts, WallClock.currentTimeMillis())
     if (reminder !== undefined) {
       items.push({ _tag: 'Notice', key: message.id, text: reminder })
       continue

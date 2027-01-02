@@ -1,12 +1,13 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { foldLine } from '@notrecode/web-plugin/fold-line'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
-import { Effect, Option, Schema } from 'effect'
-import { ContextReminder } from '../context-reminder.ts'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { ContextReminder, PanelChange } from '../context-reminder.ts'
 
 /**
  * The reminder the loop posts its agent when its runtime context changed (a skill loaded, a file changed, the time):
@@ -17,6 +18,9 @@ import { ContextReminder } from '../context-reminder.ts'
  * row that says that heading in its header opens on the changes under it. A change is two levels: who did what at the
  * colour a person reads a line in, and the time after it a level quieter, so the record is read at a glance.
  *
+ * The times travel as epoch millis (the heading's `since` and each row's `at`), so this row writes them in the page's own
+ * zone and clock style, as every other clock time of the page (`web.clockStyle`, `TextKit`).
+ *
  * Everything it draws travels with the slot (`IslandParams`: the part's `data`): it reads nothing.
  */
 
@@ -24,36 +28,47 @@ const decodeDelta = Schema.decodeUnknownOption(Schema.fromJsonString(ContextRemi
 const labelOf = ContextReminder.labelOf
 
 /**
- * One entry: what a person reads first (a plugin's own summary, or the label of its kind), and the text the agent read.
- * A summary stands for the agent's text, so that text opens in a fold of its own, closed until somebody asks for it.
+ * One entry: what a person reads first (a plugin's own summary, or the label of its kind), the rows of the changes, and
+ * the text the agent read. A summary stands for the agent's text, so that text opens in a fold of its own, closed until
+ * somebody asks for it.
  */
-const Entry = Schema.Struct({ label: Schema.String, text: Schema.String, folded: Schema.optional(Schema.Boolean) })
+const Entry = Schema.Struct({
+  /** A plugin's own heading ("2 changes since 9:30"), or the label of the entry's kind. */
+  label: Schema.String,
+  /** One row per change of a plugin's own summary, the time of each as epoch millis for this page to write. */
+  rows: Schema.Array(PanelChange),
+  text: Schema.String,
+  folded: Schema.optional(Schema.Boolean),
+})
 
 export const ContextRowMessage = UiSchema.TaggedEnum({
-  Loaded: { entries: Schema.Array(Entry) },
+  Loaded: { entries: Schema.Array(Entry), now: Schema.Number },
   Toggled: {},
 })
 
 /** The part's entries in a person's words; none for a part it cannot read, which still draws the quiet row. */
-const entriesOf = (data: string): ReadonlyArray<typeof Entry.Type> =>
+const entriesOf = (data: string, now: number): ReadonlyArray<typeof Entry.Type> =>
   Option.match(decodeDelta(data), {
     onNone: () => [],
     onSome: delta => [
       ...delta.changed.map(entry =>
-        entry.summary === undefined ? { label: labelOf(entry), text: entry.text } : { label: entry.summary, text: entry.text, folded: true },
+        entry.summary === undefined
+          ? { label: labelOf(entry), rows: [], text: entry.text }
+          : { label: ContextReminder.headingOf(entry.summary, now), rows: entry.summary.rows, text: entry.text, folded: true },
       ),
-      ...delta.removed.map(entry => ({ label: labelOf(entry), text: 'No longer supplied.' })),
+      ...delta.removed.map(entry => ({ label: labelOf(entry), rows: [], text: 'No longer supplied.' })),
     ],
   })
 
-/** The part this row stands for, from the slot's params: decoded once, at mount. */
+/** The part this row stands for, from the slot's params: decoded once, at mount, with the clock the times are written at. */
 export class ReadContext extends Command.Service<ReadContext>()('context-row/Read', { args: {}, success: ContextRowMessage }) {
   static readonly entriesOf = entriesOf
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
 
-      return () => Effect.succeed(ContextRowMessage.Loaded({ entries: entriesOf(params['data'] ?? '') }))
+      return () =>
+        Effect.map(Clock.currentTimeMillis, now => ContextRowMessage.Loaded({ entries: entriesOf(params['data'] ?? '', now), now }))
     }),
   )
 }
@@ -126,50 +141,45 @@ const styles = {
 }
 
 /**
- * A change line as its two levels: who did what, then when. The words are the ones the plugin wrote (the same line the
- * agent read), and the time keeps the ` · ` that joins them, so one line stays one line.
+ * A change row as its two levels: who did what, then when. The words are the ones the plugin wrote (the same line the
+ * agent read), and the time comes from the row's own `at`, written here in the page's clock style.
  */
-const levelsOf = (line: string): ReadonlyArray<string> => {
-  const at = line.lastIndexOf(' · ')
-  return at < 0 ? [line] : [line.slice(0, at), line.slice(at)]
-}
+const levelsOf = (row: typeof PanelChange.Type, now: number): ReadonlyArray<string> =>
+  row.at === undefined ? [row.text] : [row.text, ` · ${TextKit.clock({ at: row.at, now })}`]
 
-const ContextRowModel = Schema.Struct({ entries: Schema.Array(Entry), open: Schema.Boolean })
+const ContextRowModel = Schema.Struct({ entries: Schema.Array(Entry), open: Schema.Boolean, now: Schema.Number })
 
 const Def = Html.component({ name: 'ContextUpdated', model: ContextRowModel, message: ContextRowMessage, events: IslandEvents })
 
 export const ContextRowNoDeps = Def.make({
-  init: $ => $.set({ entries: [], open: false }).run(ReadContext.make()),
+  init: $ => $.set({ entries: [], open: false, now: 0 }).run(ReadContext.make()),
   update: {
-    Loaded: ($, { entries }) => $.evolve({ entries }),
+    Loaded: ($, { entries, now }) => $.evolve({ entries, now }),
     Toggled: $ => $.evolve({ open: !$.model.open }),
   },
   view: (h, model) => {
-    // A summary is a heading and then a line per change; the closed row and the row of several keep the heading alone.
-    const headOf = (label: string) => label.split('\n')[0] ?? label
-    const labels = [...new Set(model.entries.map(entry => headOf(entry.label)))].join(', ')
+    const labels = [...new Set(model.entries.map(entry => entry.label))].join(', ')
     // Whether the body may keep the heading: a row of one entry already says it in its header.
     const alone = model.entries.length === 1
     /** The lines of one entry: its heading, then one row per change, the act at the row's colour and the time quieter. */
     const linesOf = (entry: typeof Entry.Type, index: number) => {
-      const lines = entry.label.split('\n')
-      // A row of one entry already says that entry's heading in its header, so its body gives the changes alone: then
-      // every line under it is a change, and none of them is drawn as a heading.
+      // A row of one entry already says that entry's heading in its header, so its body gives the changes alone.
       const headed = !(alone && entry.folded === true)
-      return (headed ? lines : lines.slice(1)).map((line, at) =>
-        headed && at === 0
-          ? h.p.key(`line:${index}:${at}`).class(styles.label).children(line)
-          : h.p
-              .key(`line:${index}:${at}`)
-              .class(styles.row)
-              .children(
-                ...levelsOf(line).map((level, which) =>
-                  which === 0
-                    ? h.span.key(`level:${index}:${at}:act`).children(level)
-                    : h.span.key(`level:${index}:${at}:when`).class(styles.when).children(level),
-                ),
+      return [
+        ...(headed ? [h.p.key(`head:${index}`).class(styles.label).children(entry.label)] : []),
+        ...entry.rows.map((row, at) =>
+          h.p
+            .key(`line:${index}:${at}`)
+            .class(styles.row)
+            .children(
+              ...levelsOf(row, model.now).map((level, which) =>
+                which === 0
+                  ? h.span.key(`level:${index}:${at}:act`).children(level)
+                  : h.span.key(`level:${index}:${at}:when`).class(styles.when).children(level),
               ),
-      )
+            ),
+        ),
+      ]
     }
     return h.div.attr('data-context-updated', String(model.entries.length)).children(
       h.button

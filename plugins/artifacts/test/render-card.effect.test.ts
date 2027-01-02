@@ -12,6 +12,7 @@ import renderCardIsland, {
   AskEdit,
   composerText,
   LoadCard,
+  newestCard,
   RenderCardEvents,
   RenderCardMessage,
   RenderCardNoDeps,
@@ -365,6 +366,36 @@ describe('the page and diagram card on Effect UI', () => {
       s.expectMount(SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }))
       s.click(go).resolve(ScrollToNewest, RenderCardMessage.WentToNewest())
       assert.strictEqual(Locator.textOf(s.get(line)), older)
+      // The newest version is drawn nowhere yet: the notice stays where it is, and the person may press again.
+      s.click(go).resolve(ScrollToNewest, RenderCardMessage.NewestNotDrawn())
+      assert.strictEqual(Locator.textOf(s.get(line)), older)
+      s.expect(go).toHaveText('Go to newest version')
+    }),
+  )
+
+  it.effect('the press to the newest version looks in the card’s own thread, then the page, and nothing when none is drawn', () =>
+    Effect.sync(() => {
+      const document = globalThis.document
+      const newest = (thread: string) => newestCard({ page: 'trip', thread, document })?.id
+      // Two threads open on one page: the copy in another thread is never what this card's press goes to while the card's
+      // own thread draws the newest version.
+      document.body.innerHTML = [
+        '<section data-thread-panel="t1"><figure id="here" data-artifact-page="trip"></figure><figure id="older" data-artifact-page="trip" data-artifact-older=""></figure></section>',
+        '<section data-thread-panel="t2"><figure id="elsewhere" data-artifact-page="trip"></figure></section>',
+      ].join('')
+      assert.strictEqual(newest('t1'), 'here')
+      assert.strictEqual(newest('t2'), 'elsewhere')
+      // Its own thread holds the older copy alone: then, and only then, the rest of the page is what the press finds.
+      document.body.innerHTML = [
+        '<section data-thread-panel="t1"><figure id="older" data-artifact-page="trip" data-artifact-older=""></figure></section>',
+        '<section data-thread-panel="t2"><figure id="elsewhere" data-artifact-page="trip"></figure></section>',
+      ].join('')
+      assert.strictEqual(newest('t1'), 'elsewhere')
+      // Drawn nowhere: nothing to scroll to, so the card says so and the notice stays.
+      document.body.innerHTML = '<section data-thread-panel="t1"><figure data-artifact-page="trip" data-artifact-older=""></figure></section>'
+      assert.isUndefined(newest('t1'))
+      assert.isUndefined(newest(''))
+      document.body.innerHTML = ''
     }),
   )
 

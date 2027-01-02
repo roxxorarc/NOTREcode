@@ -10,7 +10,6 @@ import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { SharedPanelRefused, sharedPanelsSet } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { sharedPanelsChangeAs, sharedPanelsSeenOf, sharePanel } from '@notrecode/runtime-contracts/shared-panels'
-import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -29,11 +28,16 @@ const alice = human('alice')
 const coder = agent('coder')
 const bob = human('bob')
 
+const Summary = Schema.Struct({
+  count: Schema.Int,
+  since: Schema.optionalKey(Schema.Number),
+  rows: Schema.Array(Schema.Struct({ text: Schema.String, at: Schema.optionalKey(Schema.Number) })),
+})
 const Notice = Schema.Struct({
   kind: Schema.String,
   key: Schema.String,
   text: Schema.String,
-  summary: Schema.optionalKey(Schema.String),
+  summary: Schema.optionalKey(Summary),
   source: Schema.String,
 })
 const injectedContext = defineOperation({
@@ -70,8 +74,8 @@ const heard = (kernel: KernelShape) => kernel.invoke(injectedContext, { threadId
 const valuesOf = (kernel: KernelShape) =>
   Effect.map(kernel.invoke(sharedPanelsGet, { thread: 't1' }).pipe(withInvocation(alice)), answer => answer.panels[0]?.values)
 
-/** The clock a change was made at, as the row of that change writes it: the test clock's now, read the way a row reads it. */
-const clockNow = Effect.map(Clock.currentTimeMillis, at => TextKit.clock({ at, now: at }))
+/** The clock a change was made at, as the row of that change carries it: epoch millis, which the reader writes itself. */
+const madeAt = Clock.currentTimeMillis
 
 /** Who each writer is, as the participants plugin answers it; a person is named only through it. */
 const names = new Map([
@@ -85,24 +89,26 @@ const resolve = defineOperation({
   input: Schema.Struct({ ids: Schema.Array(Schema.String) }),
   output: Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, kind: Schema.String, name: Schema.String })) }),
 })
-const contacts = definePlugin({
-  id: 'contacts',
-  version: '1',
-  operations: [resolve],
-  setup: Effect.succeed([
-    contribute(resolve).impl({
-      name: 'contacts',
-      strength: 'default',
-      run: ({ ids }) =>
-        Effect.succeed({
-          profiles: ids.flatMap(id => {
-            const name = names.get(id)
-            return name === undefined ? [] : [{ participant: id, kind: 'person', name }]
+const spelled = (named: ReadonlyMap<string, string>) =>
+  definePlugin({
+    id: 'contacts',
+    version: '1',
+    operations: [resolve],
+    setup: Effect.succeed([
+      contribute(resolve).impl({
+        name: 'contacts',
+        strength: 'default',
+        run: ({ ids }) =>
+          Effect.succeed({
+            profiles: ids.flatMap(id => {
+              const name = named.get(id)
+              return name === undefined ? [] : [{ participant: id, kind: 'person', name }]
+            }),
           }),
-        }),
-    }),
-  ]),
-})
+      }),
+    ]),
+  })
+const contacts = spelled(names)
 
 /**
  * Stands in for presence, whose rule is the one that decides: whether each person shows where they are. Its answer says
@@ -203,8 +209,14 @@ describe('the agent hears what somebody else changed', () => {
       assert.notInclude(text, 'A secret plan')
       // The lines a person reads in the thread: how many changes, then one row per change, the newest first, with who
       // changed it and when; never the revision, which only the agent's text carries.
-      const made = yield* clockNow
-      assert.strictEqual(first[0]?.summary, `2 changes\nsomebody changed done/1 · ${made}\nsomebody changed title · ${made}`)
+      const made = yield* madeAt
+      assert.deepStrictEqual(first[0]?.summary, {
+        count: 2,
+        rows: [
+          { text: 'somebody changed done/1', at: made },
+          { text: 'somebody changed title', at: made },
+        ],
+      })
 
       yield* change(kernel, [{ key: 'title', value: 'Mine', revision: 1 }])
       assert.deepStrictEqual(yield* heard(kernel), first, 'its own change leaves the notice as it was, so the loop posts nothing')
@@ -219,8 +231,11 @@ describe('the agent hears what somebody else changed', () => {
       const text = byView[0]?.text ?? ''
       assert.include(text, 'the view open in the browser of somebody changed "title"')
       assert.notMatch(text, /(?<!the browser of) somebody changed/u, 'the person is not told as the one who changed it')
-      const byNobody = yield* clockNow
-      assert.strictEqual(byView[0]?.summary, `1 change\nthe view open in the browser of somebody changed title · ${byNobody}`)
+      const byNobody = yield* madeAt
+      assert.deepStrictEqual(byView[0]?.summary, {
+        count: 1,
+        rows: [{ text: 'the view open in the browser of somebody changed title', at: byNobody }],
+      })
 
       yield* TestClock.adjust('31 seconds')
       yield* set(kernel, [{ key: 'title', value: 'Plan B' }])
@@ -228,9 +243,9 @@ describe('the agent hears what somebody else changed', () => {
       assert.include(pressed, 'somebody changed "title"', 'the same person pressing is told as the person')
       assert.notInclude(pressed, 'open in the browser')
       // The second notice counts from when this agent last got one, the cutoff the loop's own delta uses.
-      const later = (yield* heard(kernel))[0]?.summary ?? ''
-      const pressedAt = yield* clockNow
-      assert.strictEqual(later, `1 change since ${byNobody}\nsomebody changed title · ${pressedAt}`)
+      const later = (yield* heard(kernel))[0]?.summary
+      const pressedAt = yield* madeAt
+      assert.deepStrictEqual(later, { count: 1, since: byNobody, rows: [{ text: 'somebody changed title', at: pressedAt }] })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -243,7 +258,7 @@ describe('the agent hears what somebody else changed', () => {
       assert.notInclude(first, 'person/')
       assert.notInclude(first, 'somebody changed')
       // The count stays in the person's line, and still never says who chose what.
-      assert.strictEqual((yield* heard(kernel))[0]?.summary, '1 change\n1 own value of a person changed')
+      assert.deepStrictEqual((yield* heard(kernel))[0]?.summary, { count: 1, rows: [{ text: '1 own value of a person changed' }] })
 
       yield* set(kernel, [{ key: 'question', value: 'Lunch?' }])
       assert.strictEqual((yield* heard(kernel))[0]?.text, first, 'held back within 30 seconds of the last notice')
@@ -264,8 +279,8 @@ describe('the agent hears what somebody else changed', () => {
       assert.notInclude(hidden, 'Bob')
       assert.notInclude(hidden, 'bob')
       // A person's line names who only where the agent's does: a hidden person stays somebody.
-      const hiddenAt = yield* clockNow
-      assert.strictEqual(hiddenBy[0]?.summary, `1 change\nsomebody changed title · ${hiddenAt}`)
+      const hiddenAt = yield* madeAt
+      assert.deepStrictEqual(hiddenBy[0]?.summary, { count: 1, rows: [{ text: 'somebody changed title', at: hiddenAt }] })
 
       yield* TestClock.adjust('11 minutes')
       yield* set(kernel, [{ key: 'done/1', value: true }])
@@ -274,7 +289,11 @@ describe('the agent hears what somebody else changed', () => {
       assert.include(shown, 'Alice Martin changed')
       assert.notInclude(shown, 'bob')
       // The reader's own change is named by the writer, never "You": the same text reaches the agent.
-      assert.strictEqual(shownBy[0]?.summary, `1 change since ${hiddenAt}\nAlice Martin changed done/1 · ${yield* clockNow}`)
+      assert.deepStrictEqual(shownBy[0]?.summary, {
+        count: 1,
+        since: hiddenAt,
+        rows: [{ text: 'Alice Martin changed done/1', at: yield* madeAt }],
+      })
 
       yield* TestClock.adjust('11 minutes')
       const service: Invocation = { ...alice, participant: { kind: 'service', id: 'boards', onBehalfOf: alice.participant } }
@@ -291,7 +310,7 @@ describe('the agent hears what somebody else changed', () => {
       yield* set(kernel, [{ key: 'title', value: 'Plan' }], bob)
       const notice = yield* heard(kernel)
       assert.include(notice[0]?.text ?? '', 'Bob Keller changed "title"')
-      assert.strictEqual(notice[0]?.summary, `1 change\nBob Keller changed title · ${yield* clockNow}`)
+      assert.deepStrictEqual(notice[0]?.summary, { count: 1, rows: [{ text: 'Bob Keller changed title', at: yield* madeAt }] })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -304,8 +323,14 @@ describe('the agent hears what somebody else changed', () => {
       yield* set(kernel, [{ key: 'done/1', value: true }])
       const notice = yield* heard(kernel)
       assert.include(notice[0]?.text ?? '', 'somebody changed "done/1", "title"')
-      const made = yield* clockNow
-      assert.strictEqual(notice[0]?.summary, `2 changes\nsomebody changed done/1 · ${made}\nsomebody changed title · ${made}`)
+      const made = yield* madeAt
+      assert.deepStrictEqual(notice[0]?.summary, {
+        count: 2,
+        rows: [
+          { text: 'somebody changed done/1', at: made },
+          { text: 'somebody changed title', at: made },
+        ],
+      })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -316,7 +341,7 @@ describe('the agent hears what somebody else changed', () => {
       // A row of a writer this version does not read as anybody: an older record, or one another plugin wrote.
       yield* sql`INSERT INTO shared_panel_value (scope, owner, kind, panel, key, value, revision, client, unpressed, updated_at)
         VALUES ('thread', 't1', 'board', 'one', 'title', ${JSON.stringify('Plan')}, 5, ${JSON.stringify(['legacy-writer'])}, 0, 0)`
-      assert.strictEqual((yield* heard(kernel))[0]?.summary, `1 change\nsomebody changed title · ${yield* clockNow}`)
+      assert.deepStrictEqual((yield* heard(kernel))[0]?.summary, { count: 1, rows: [{ text: 'somebody changed title', at: yield* madeAt }] })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -327,10 +352,10 @@ describe('the agent hears what somebody else changed', () => {
         kernel,
         Array.from({ length: 12 }, (_, at) => ({ key: `item/${at}`, value: at })),
       )
-      const summary = (yield* heard(kernel))[0]?.summary ?? ''
-      const made = yield* clockNow
-      const named = Array.from({ length: 10 }, (_, at) => `somebody changed item/${11 - at} · ${made}`)
-      assert.strictEqual(summary, [`12 changes`, ...named, 'and 2 more changes'].join('\n'))
+      const summary = (yield* heard(kernel))[0]?.summary
+      const made = yield* madeAt
+      const named = Array.from({ length: 10 }, (_, at) => ({ text: `somebody changed item/${11 - at}`, at: made }))
+      assert.deepStrictEqual(summary, { count: 12, rows: [...named, { text: 'and 2 more changes' }] })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -343,13 +368,43 @@ describe('the agent hears what somebody else changed', () => {
         presenceAnswering(() => true),
       ])
       yield* set(kernel, [{ key: 'todo/jacket', value: true }])
-      const jacket = yield* clockNow
+      const jacket = yield* madeAt
       // Two minutes apart, so each row says when its own change was made, both still in one burst.
       yield* TestClock.adjust('2 minutes')
       yield* set(kernel, [{ key: 'todo/torch', value: true }], bob)
-      const torch = yield* clockNow
+      const torch = yield* madeAt
 
-      assert.strictEqual((yield* heard(kernel))[0]?.summary, `2 changes\nBob Keller ticked torch · ${torch}\nAlice Martin ticked jacket · ${jacket}`)
+      assert.deepStrictEqual((yield* heard(kernel))[0]?.summary, {
+        count: 2,
+        rows: [
+          { text: 'Bob Keller ticked torch', at: torch },
+          { text: 'Alice Martin ticked jacket', at: jacket },
+        ],
+      })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a change is always one row', () =>
+    Effect.gen(function* () {
+      // A key, a label and a name each carry a line break or a run of spaces here: none of them draws a second row.
+      const kernel = yield* start({}, [
+        owner({ writers: 'anyone', reads: { words: [{ start: 'todo/', words: 'ticked' }], hidden: [], picked: 'choice', noun: 'page' } }),
+        spelled(new Map([['alice', 'Alice\nMartin'], ['bob', 'Bob \t Keller']])),
+        presenceAnswering(() => true),
+      ])
+      yield* set(kernel, [{ key: 'todo/jack\nets', value: true }])
+      yield* set(kernel, [{ key: 'choice', value: ['Torch  and\r\nspade'] }])
+      yield* set(kernel, [{ key: 'note', value: 'later' }], bob)
+      const made = yield* madeAt
+
+      assert.deepStrictEqual((yield* heard(kernel))[0]?.summary, {
+        count: 3,
+        rows: [
+          { text: 'Bob Keller changed note', at: made },
+          { text: 'Alice Martin changed Torch and spade', at: made },
+          { text: 'Alice Martin ticked jack ets', at: made },
+        ],
+      })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

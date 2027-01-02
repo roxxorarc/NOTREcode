@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
+import { PanelSummary } from './context-reminder.ts'
 
 export const ContextInjection = Schema.Struct({
   /** `mention`: what a plugin resolved for a `@<kind>:` token in the thread (a backlog item), keyed by the token. */
@@ -21,11 +22,11 @@ export const ContextInjection = Schema.Struct({
   key: Schema.String,
   text: Schema.String,
   /**
-   * The same changes as the lines a person reads, in the contributing plugin's own words: a heading that counts them
-   * ("2 changes since 9:30") and then a row per change with who made it and when ("Sam ticked jacket · 9:12"), one per
-   * line. Only a view draws them; the agent reads `text`.
+   * The same changes as the rows a person reads, in the contributing plugin's own words: a heading that counts them
+   * ("2 changes since 9:30") and a row per change with who made it and when ("Sam ticked jacket"). Every time is epoch
+   * millis, so each reader writes it in its own zone and clock style. Only a view draws them; the agent reads `text`.
    */
-  summary: Schema.optionalKey(Schema.String),
+  summary: Schema.optionalKey(PanelSummary),
   source: Schema.String,
 })
 export type ContextInjection = typeof ContextInjection.Type

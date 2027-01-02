@@ -8,8 +8,8 @@ import { SubagentQuestions } from './subagent-question.ts'
  * REPL prints say the same words, from this one module. The web page draws the same parts with its own rows.
  */
 export class TerminalMessages {
-  /** The quiet line a message stands for, undefined when it is no context reminder. */
-  static readonly notice = (parts: Message['parts']): string | undefined => ContextReminder.lineFor(parts)
+  /** The quiet line a message stands for, undefined when it is no context reminder; its times written at `now`. */
+  static readonly notice = (parts: Message['parts'], now: number): string | undefined => ContextReminder.lineFor(parts, now)
 
   /** Each question and what was answered, one line each, undefined when the message holds no answers. */
   static readonly answers = (parts: Message['parts']): string | undefined => QuestionAnswers.linesFor(parts)

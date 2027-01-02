@@ -105,6 +105,8 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   GoToNewest: {},
   /** It went to the newest version: nothing of the card changes with it. */
   WentToNewest: {},
+  /** No card of the newest version is drawn yet: the notice stays, and nothing of the card changes. */
+  NewestNotDrawn: {},
 })
 
 /** What the finished call stored; none while it has no result, or failed. */
@@ -276,18 +278,51 @@ export class DismissGaveWay extends Command.Service<DismissGaveWay>()('artifact-
   static readonly layer = this.toLayer(Effect.map(CardPage, page => () => page.dismissGaveWay.pipe(Effect.as(RenderCardMessage.GaveWay({ given: false })))))
 }
 
+/** The cards of `page` a press may go to: its name, and the mark that says this copy is not the newest one. */
+const newestCardsIn = (root: ParentNode | undefined, page: string) => [
+  ...(root?.querySelectorAll(`[data-artifact-page="${page}"]:not([data-artifact-older])`) ?? []),
+]
+
+/**
+ * The newest card of `page` a press goes to: the one drawn inside the `[data-thread-panel]` of `thread`, the thread the
+ * card itself is drawn in, and only then one the rest of the page holds. `undefined` when no card of it is drawn: the
+ * list draws no newest card yet (a long thread virtualises its rows, a page still loading), so the press leaves the
+ * notice in place and scrolls nothing, and pressing again once it is drawn goes to it.
+ */
+export const newestCard = (input: { readonly page: string; readonly thread: string; readonly document: Document | undefined }): Element | undefined => {
+  const own = input.thread === '' ? undefined : input.document?.querySelector(`[data-thread-panel="${input.thread}"]`)
+  const pick = (root: ParentNode | undefined) => {
+    const drawn = newestCardsIn(root, input.page)
+    return drawn.find(element => element.getClientRects().length > 0) ?? drawn[0]
+  }
+
+  return pick(own ?? undefined) ?? pick(input.document)
+}
+
 /**
  * Go to newest version, on an older copy of a page: the newest card of the same page is scrolled to the top of what shows
- * it. Two cards of one page carry the same `data-artifact-page`, its name; only the older ones are marked as such.
+ * it, inside the card's own thread (`newestCard`). Two cards of one page carry the same `data-artifact-page`, its name;
+ * only the older ones are marked as such. The thread is the one this card is drawn in, from the slot's params, never
+ * one the stored page or the call names.
  */
-export const ScrollToNewest = Command.make('artifact-card/ScrollToNewest', { args: { page: Schema.String } }, ({ page }) =>
-  Effect.sync(() => {
-    const drawn = [...(globalThis.document?.querySelectorAll(`[data-artifact-page="${page}"]:not([data-artifact-older])`) ?? [])]
-    const newest = drawn.find(element => element.getClientRects().length > 0) ?? drawn[0]
-    newest?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-    return RenderCardMessage.WentToNewest()
-  }),
-)
+export class ScrollToNewest extends Command.Service<ScrollToNewest>()('artifact-card/ScrollToNewest', {
+  args: { page: Schema.String },
+  success: RenderCardMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const thread = (yield* IslandParams)['threadId'] ?? ''
+
+      return ({ page }: { readonly page: string }) =>
+        Effect.sync(() => {
+          const newest = newestCard({ page, thread, document: globalThis.document })
+          if (newest === undefined) return RenderCardMessage.NewestNotDrawn()
+          newest.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          return RenderCardMessage.WentToNewest()
+        })
+    }),
+  )
+}
 
 export class AskEdit extends Command.Service<AskEdit>()('artifact-card/AskEdit', { args: {}, success: RenderCardMessage, mode: 'queue' }) {
   static readonly layer = this.toLayer(
@@ -596,6 +631,8 @@ export const RenderCardNoDeps = RenderCardDef.make({
     PreparedTaken: $ => $.evolve({}),
     GoToNewest: $ => $.evolve({}).run(ScrollToNewest.make({ page: $.model.page })),
     WentToNewest: $ => $.evolve({}),
+    // Nothing is drawn to go to yet, so the older copy keeps saying what it is and the person may press again.
+    NewestNotDrawn: $ => $.evolve({}),
   },
   subscriptions: ({ model }) => [
     model.card?.kind === 'mermaid'
@@ -699,7 +736,15 @@ export const RenderCardEvents = IslandEvents
 export const ArtifactRenderCard = RenderCardNoDeps.pipe(
   Component.provide(
     [
-      Layer.mergeAll(LoadCard.layer, TellAgent.layer, AskEdit.layer, UseMine.layer, DismissGaveWay.layer, TakePrepared.layer).pipe(
+      Layer.mergeAll(
+        LoadCard.layer,
+        TellAgent.layer,
+        AskEdit.layer,
+        UseMine.layer,
+        DismissGaveWay.layer,
+        TakePrepared.layer,
+        ScrollToNewest.layer,
+      ).pipe(
         Layer.provideMerge(CardPage.layer),
       ),
     ],
