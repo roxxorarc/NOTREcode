@@ -41,25 +41,30 @@ notre.state.on(values=>{for(const box of boxes){box.disabled=false;box.checked=v
 const where = ['Lisbon', 'Porto'] as const
 /**
  * A page that says "your vote": each person saves their own value as `me/vote`, which the page reads back as `me/vote`
- * and sees the others' as `person/<id>/vote`, so it counts every vote and draws one row per place — its name, a bar and
- * a share of the votes, a check by the reader's own row — and the count under them. Its buttons answer only once the
- * page has its values, as a page may not save before the first `notre.state.on`. Fictional places only.
+ * and sees the others' as `person/<id>/vote`, so it counts every vote and draws one row per place — the name with the
+ * share at the right edge, a thin bar under it filled as far as the share on a neutral track, a check by the reader's own
+ * row — and the count under them. Its buttons answer only once the page has its values, as a page may not save before the
+ * first `notre.state.on`. Fictional places only.
  */
 const votePage =
   `<!doctype html><html><head><title>Away day</title><meta name="notre-page" content="away-day-vote">` +
   `<style>html,body{margin:0;font:14px/20px system-ui,sans-serif}main{padding:8px}h1{margin:0 0 8px;font-size:16px;line-height:32px}` +
   `.choices{display:grid;gap:4px;margin:0;padding:0;list-style:none}` +
-  `button{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;gap:8px;box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;font:inherit;text-align:left;color:inherit;border:1px solid #ced4da;border-radius:4px;background:#fff;position:relative;isolation:isolate;overflow:hidden}` +
-  `button .bar{position:absolute;inset:0 auto 0 0;width:var(--share,0%);background:#e9effd;z-index:-1}` +
-  `button[aria-pressed="true"]{outline:2px solid #4c6ef5}` +
-  `.place{min-width:0;overflow-wrap:anywhere}.share{font-variant-numeric:tabular-nums;color:#495057}` +
-  `.mine{color:#4c6ef5;text-align:center}p{margin:8px 0 0;color:#495057}</style></head>` +
+  // The label and its share on one line, the bar under them: the share ends on the same edge in every row, because the
+  // check's column is reserved whether or not this reader's check stands in it.
+  `button{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-content:center;align-items:center;gap:4px 8px;box-sizing:border-box;width:100%;min-height:44px;padding:6px 10px;font:inherit;text-align:left;color:inherit;border:1px solid var(--notre-color-border);border-radius:4px;background:var(--notre-color-bg-raised)}` +
+  `.track{grid-column:1/-1;height:7px;border-radius:2px;overflow:hidden;background:var(--notre-color-border-strong)}` +
+  `.fill{display:block;width:var(--share,0%);height:100%;background:var(--notre-color-accent)}` +
+  `button[aria-pressed="true"]{outline:2px solid var(--notre-color-accent)}` +
+  `.place{min-width:0;overflow-wrap:anywhere}.share{font-variant-numeric:tabular-nums;color:var(--notre-color-fg-muted)}` +
+  `.mine{color:var(--notre-color-accent);text-align:center}p{margin:8px 0 0;color:var(--notre-color-fg-muted)}</style></head>` +
   `<body><main><h1>Where for the away day?</h1><ul class="choices" id="choices" aria-busy="true">` +
   where
     .map(
       place =>
-        `<li><button type="button" data-vote="${place}" disabled aria-label="${place}"><span class="bar" aria-hidden="true"></span>` +
-        `<span class="place">${place}</span><span class="share">0%</span><span class="mine" data-mine aria-hidden="true" hidden>✓</span></button></li>`,
+        `<li><button type="button" data-vote="${place}" disabled aria-label="${place}">` +
+        `<span class="place">${place}</span><span class="share">0%</span><span class="mine" data-mine aria-hidden="true" hidden>✓</span>` +
+        `<span class="track" aria-hidden="true"><span class="fill"></span></span></button></li>`,
     )
     .join('') +
   `</ul><p id="yours">You have not voted yet.</p><p id="total">No votes yet.</p></main>` +
