@@ -205,54 +205,145 @@ const followsTheApp = Effect.fn('shared page follows the app')(function* (page: 
   assert.strictEqual(own, painted, `${viewport.name}: the page's background is the app's`)
 })
 
+/** One thing a picture has to hold: the words a failure names it by, and the selector that finds it (its last match). */
+interface Held {
+  readonly what: string
+  readonly selector: string
+}
+
 /**
- * Scrolls the thread until the line of the older card and the row about what the agent heard are in one picture: the line
- * is what says that the page above was taken over, so a picture of the row alone shows half of what happened. The card
- * itself goes to the top, which keeps the line inside it whole rather than cut by the thread's edge. The scroll is asked
- * for again when the thread puts itself back at the newest message under it; a failure says where the two stood.
+ * Where each of these stands in the pane the thread scrolls in, in pixels from the pane's top: `found` is false for one
+ * the thread does not have. The pane is 500 px tall at both viewports, which is all one picture holds.
  */
-const lineWithRow = Effect.fn('shared page line and row')(function* (page: Page, viewport: Viewport) {
+const standsInPane = (page: Page, held: ReadonlyArray<Held>) =>
+  page.evaluate((wanted: ReadonlyArray<Held>) => {
+    const pane = document.querySelector('[id^="thread-scroll"]')
+    if (!(pane instanceof HTMLElement)) return { height: 0, stands: wanted.map(({ what }) => ({ what, top: 0, bottom: 0, found: false })) }
+    const box = pane.getBoundingClientRect()
+
+    return {
+      height: Math.round(box.height),
+      stands: wanted.map(({ what, selector }) => {
+        const found = [...document.querySelectorAll(selector)].at(-1)
+        if (found === undefined) return { what, top: 0, bottom: 0, found: false }
+        const at = found.getBoundingClientRect()
+
+        return { what, top: Math.round(at.top - box.top), bottom: Math.round(at.bottom - box.top), found: true }
+      }),
+    }
+  }, held)
+
+/**
+ * The picture of one part of the changed page: the notice at the top of the older copy says that the page above was taken
+ * over, and the row about what the agent heard says what changed under the newest card, but the two no longer fit one pane
+ * of 500 px, so each takes its own picture. This scrolls the element named to the edge of the pane that keeps it whole,
+ * and waits until every element the picture has to hold is inside the pane. The scroll is asked for again when the thread
+ * puts itself back at the newest message under it; a failure says where each of them stood.
+ */
+const pictureOf = Effect.fn('shared page picture')(function* (options: {
+  readonly page: Page
+  readonly viewport: Viewport
+  /** What the picture is of, in the words a failure names it by. */
+  readonly step: string
+  /** The element whose own edge goes to the edge of the pane, by selector (its last match). */
+  readonly of: string
+  readonly block: 'start' | 'end'
+  /** Every element the picture has to hold, each wholly inside the pane. */
+  readonly holds: ReadonlyArray<Held>
+}) {
+  const { page, viewport, step, of, block, holds } = options
   const settled = Effect.gen(function* () {
     yield* Effect.promise(() =>
-      page.evaluate(() => {
-        document.querySelector('figure[data-artifact-card="html"]')?.scrollIntoView({ block: 'start' })
-      }),
+      page.evaluate(
+        (edge: { readonly selector: string; readonly block: 'start' | 'end' }) => {
+          const drawn = [...document.querySelectorAll(edge.selector)].at(-1)
+          drawn?.scrollIntoView({ block: edge.block })
+        },
+        { selector: of, block },
+      ),
     )
     yield* Effect.promise(() =>
       page.waitForFunction(
-        () => {
+        (wanted: ReadonlyArray<string>) => {
           const pane = document.querySelector('[id^="thread-scroll"]')
-          const line = document.querySelector('[data-artifact-notice]')
-          const row = document.querySelector('[data-part="context-updated"]')
-          if (!(pane instanceof HTMLElement) || line === null || row === null) return false
+          if (!(pane instanceof HTMLElement)) return false
           const box = pane.getBoundingClientRect()
 
-          return line.getBoundingClientRect().top >= box.top - 1 && row.getBoundingClientRect().bottom <= box.bottom + 1
+          return wanted.every(selector => {
+            const found = [...document.querySelectorAll(selector)].at(-1)
+            if (found === undefined) return false
+            const at = found.getBoundingClientRect()
+
+            return at.top >= box.top - 1 && at.bottom <= box.bottom + 1
+          })
         },
-        undefined,
+        holds.map(({ selector }) => selector),
         { timeout: 8_000 },
       ),
+    )
+    // A frame that sat outside the pane is rasterized on the frame after it is scrolled back in: without this the picture
+    // catches the older copy's page as an empty box, while its document is the page all along.
+    yield* Effect.promise(() =>
+      page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined))))),
     )
   })
   yield* settled.pipe(
     Effect.retry({ times: 3 }),
     Effect.catchCause(cause =>
       Effect.promise(async () => {
-        const apart = await page.evaluate(() => {
-          const pane = document.querySelector('[id^="thread-scroll"]')
-          const line = document.querySelector('[data-artifact-notice]')
-          const row = document.querySelector('[data-part="context-updated"]')
-          const box = pane?.getBoundingClientRect()
-          if (box === undefined || line === null || row === null) return 'one of the two is not in the thread'
-
-          return `the line starts ${String(Math.round(line.getBoundingClientRect().top - box.top))} px from the top of ${String(Math.round(box.height))} px of thread, the row ends ${String(Math.round(row.getBoundingClientRect().bottom - box.top))} px down`
-        })
-        throw new Error(`${viewport.name}: the page's line and the row about it are not in one picture: ${apart} (${String(Cause.squash(cause))})`, {
+        const { height, stands } = await standsInPane(page, holds)
+        const apart = stands
+          .map(stand =>
+            stand.found
+              ? `${stand.what} starts ${String(stand.top)} px from the top and ends ${String(stand.bottom)} px down`
+              : `${stand.what} is not in the thread`,
+          )
+          .join(', ')
+        throw new Error(`${viewport.name}: the picture of ${step} does not hold it in ${String(height)} px of thread: ${apart} (${String(Cause.squash(cause))})`, {
           cause: Cause.squash(cause),
         })
       }),
     ),
   )
+})
+
+/**
+ * The older copy of the page, taken over: its notice at the top of the card, in the card's own words and size, with the one
+ * press that goes to the version holding every value. The card's own top goes to the top of the pane, which is where the
+ * notice is, so the notice and its press are whole rather than cut by the thread's edge.
+ */
+const olderCopyWithNotice = Effect.fn('shared page older copy picture')(function* (page: Page, viewport: Viewport) {
+  const older = 'figure[data-artifact-card="html"][data-artifact-older]'
+  yield* pictureOf({
+    page,
+    viewport,
+    step: 'the notice of the older copy',
+    of: older,
+    block: 'start',
+    holds: [
+      { what: 'its notice', selector: `${older} [data-artifact-notice]` },
+      { what: 'its Go to newest version press', selector: `${older} [data-artifact-go-newest]` },
+    ],
+  })
+})
+
+/**
+ * The newest card, which holds every value the older copy had, and the row about what the agent heard under it. The row
+ * opened takes a heading that counts the changes and a line per change, so it goes to the top of the pane and the card
+ * that follows it stays whole.
+ */
+const newestWithChanges = Effect.fn('shared page newest card picture')(function* (page: Page, viewport: Viewport) {
+  yield* pictureOf({
+    page,
+    viewport,
+    step: 'the newest card and the row of changes',
+    of: '[data-part="context-updated"]',
+    block: 'start',
+    holds: [
+      { what: 'the row of changes', selector: '[data-part="context-updated"]' },
+      { what: 'the newest card', selector: 'figure[data-artifact-card="html"]:not([data-artifact-older])' },
+    ],
+  })
 })
 
 /** Waits until exactly these keys are ticked in the page. */
@@ -433,7 +524,8 @@ describe('web: a page that keeps what people set on it, in two browsers', () => 
               yield* showsTicks(page, cardFrame, `${viewport.name}, changed version`, ['towels', 'torch', 'jackets'])
               const older = page.locator('figure[data-artifact-card="html"]').first()
               yield* waitStep({ page, step: 'the older card says so', locator: older.locator('[data-artifact-notice]', { hasText: takenOver }) })
-              // The newer card at the lower edge, so the line of the older one above it is in the picture too.
+              // The newer card at the lower edge, so the row that counts the changes above it is in the picture too: the
+              // notice of the older copy is not, since it sits at that card's top, which is why it takes its own picture.
               yield* Effect.promise(() =>
                 page
                   .locator('figure[data-artifact-card="html"]')
@@ -456,11 +548,15 @@ describe('web: a page that keeps what people set on it, in two browsers', () => 
             yield* Effect.promise(() => row.click())
             const fold = page.locator('[data-part="context-updated-body"] summary', { hasText: 'What the agent read' }).last()
             yield* waitStep({ page, step: `${viewport.name}: the agent's notice is open`, locator: fold })
-            // The picture holds the line of the older card and this row: the line says that the page above was taken over,
-            // so the row alone would show half of what happened. The line starts at the top of the thread, and the whole
-            // page that took it over, with the ticks people kept, follows the row.
-            yield* lineWithRow(page, viewport)
+            // What happened to the page takes two pictures, because it no longer fits one: the older copy says at its own
+            // top that the newest version below holds every value, with the one press that goes there, and the newest card
+            // follows the row that counts the changes and gives one line per change.
+            yield* olderCopyWithNotice(page, viewport)
             yield* shootTo(page, `shared-page-${viewport.name}-light-notice.png`)
+            const lines = page.locator('[data-part="context-updated-body"] p', { hasText: ' · ' })
+            yield* waitStep({ page, step: `${viewport.name}: the row gives one line per change`, locator: lines.first(), timeout: 30_000 })
+            yield* newestWithChanges(page, viewport)
+            yield* shootTo(page, `shared-page-${viewport.name}-light-changes.png`)
             // Opened, the fold gives the reminder the agent read, word for word.
             yield* Effect.promise(() => fold.click())
             yield* waitStep({
