@@ -146,7 +146,7 @@ const codex = () => {
             limitId: 'codex',
             planType: profile.plan ?? 'plus',
             primary: { usedPercent: profile.primary ?? 0, resetsAt: profile.resetsAtSeconds ?? null, windowDurationMins: 300 },
-            secondary: { usedPercent: profile.secondary ?? 0, resetsAt: profile.resetsAtSeconds ?? null, windowDurationMins: 10080 },
+            secondary: { usedPercent: profile.secondary ?? 0, resetsAt: profile.weeklyResetsAtSeconds ?? profile.resetsAtSeconds ?? null, windowDurationMins: 10080 },
           },
         },
       })

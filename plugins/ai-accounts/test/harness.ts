@@ -50,6 +50,8 @@ export type FakeProfiles = Record<
     readonly primary?: number
     readonly secondary?: number
     readonly resetsAtSeconds?: number
+    /** Codex's weekly window reset, when it differs from the session's (`resetsAtSeconds`). */
+    readonly weeklyResetsAtSeconds?: number
     readonly plan?: string
     /** What the CLI prints before exiting 1 instead of starting its app-server (a broken state directory, …). */
     readonly appServerError?: string

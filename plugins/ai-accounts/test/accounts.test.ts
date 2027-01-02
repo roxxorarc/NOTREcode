@@ -719,7 +719,42 @@ describe('fresh readings without probe processes', () => {
     }),
   )
 
-  it.effect('select re-reads only stale accounts: never read, past the TTL, or past a window reset; never an exhausted one', () =>
+  it.effect('a refusal after the spent session reset is held for the cool-down, not for a weekly reset the account is not spent on', () =>
+    Effect.gen(function* () {
+      const where = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const spawnLog = `${where.profilesRoot}.spawns`
+      const weeklyReset = reset + 5 * 24 * 60 * minute
+      const appServerReads = Effect.map(fs.readFileString(spawnLog), text => text.split('\n').filter(line => line.startsWith('app-server')).length)
+      const { kernel } = yield* accountsKernel({
+        accounts: {
+          exhaustedCooldownMs: 10 * minute,
+          cli: fakeCli(where.fakeCli, {
+            // The session is spent until `reset`; the week is at 0% and resets five days later.
+            'codex-1': { loggedIn: true, primary: 100, resetsAtSeconds: reset / 1000, secondary: 0, weeklyResetsAtSeconds: weeklyReset / 1000, spawnLog },
+          }),
+        },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+      yield* kernel.invoke(accountsRefresh, {})
+      yield* TestClock.adjust(reset + minute)
+
+      const refused = yield* kernel.invoke(accountsMarkRefused, { account: 'codex-1', refusal: 'quota', message: 'usage limit reached' })
+      assert.strictEqual(refused.quota?.exhaustedUntil, reset + minute + 10 * minute, 'the hold is the cool-down: no window it is spent on ends later')
+      const [held] = yield* kernel.invoke(accountsList, {})
+      assert.isBelow(held?.readDueAt ?? Number.POSITIVE_INFINITY, weeklyReset, 'the next read is not pinned to the weekly reset')
+
+      const before = yield* appServerReads
+      yield* kernel.invoke(accountsRefresh, {})
+      assert.strictEqual(yield* appServerReads, before + 1, 'a held account still takes its quota reading, which can lift the hold')
+
+      yield* TestClock.adjust(10 * minute + minute)
+      const [lifted] = yield* kernel.invoke(accountsList, {})
+      assert.deepInclude(lifted?.quota, { exhausted: false }, 'after the cool-down the account is usable again')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('select re-reads only stale accounts: never read, past the TTL, or past a window reset; an exhausted one waits for its hold, then is read again', () =>
     Effect.gen(function* () {
       const { spans, tracer } = recordingTracer()
       const { kernel } = yield* accountsKernel({ accounts: { quotaTtlMs: 10 * minute, statusTtlMs: 10 * minute } })
@@ -743,7 +778,8 @@ describe('fresh readings without probe processes', () => {
       yield* observe('never', 25)
       yield* TestClock.adjust(5 * minute)
       yield* select
-      assert.sameMembers(readAccounts(spans), ['fresh', 'never'])
+      // The held account has no reading at all: its quota is read once the hold allows the next reading, as for any account.
+      assert.sameMembers(readAccounts(spans), ['fresh', 'never', 'spent'])
     }),
   )
 

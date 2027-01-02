@@ -1325,8 +1325,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
     } else if (driverOf(stored.account)?.quotaPerModel !== true) {
       const state = yield* deps.store.state(stored.account.id)
+      // A provider can refuse while its reading still says 99 %: such a window counts as spent here.
       const nextReset = [...(state.quota?.windows ?? [])]
-        .filter(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > now)
+        .filter(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > now && window.usedPercent >= 99)
         .sort((left, right) => right.usedPercent - left.usedPercent)[0]?.resetsAt
       const until = input.until ?? nextReset ?? now + deps.settings.exhaustedCooldownMs
       const refused = [stored.account, ...(yield* sameLogin(stored.account, state.auth?.identity))]
@@ -1711,15 +1712,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
         ? stored.account.host === localHost && (MistralCredit.bills(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaStaleFrom = Math.min(quotaStaleAt(quota, interval), held ? Number.POSITIVE_INFINITY : proofEndsAt(stored.account, quota, now))
-    const quotaDue = readable && !signedOut && (behindLanes || (!waitsForHold && quotaStaleFrom <= now))
-    // A hold no reading speaks for freezes the reads: the next one waits for the hold to lift (null: no known end).
+    // A refusal hold is lifted by a fresh reading, so it is read at the same interval as any other reading.
+    const quotaDue = readable && !signedOut && (behindLanes || quotaStaleFrom <= now)
+    // A hold no reading speaks for keeps the status reads waiting; the quota reading still runs, as it can lift the hold (null: no known end).
     const heldUntil = waitsForHold
       ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null))
       : undefined
     // A spent account reads its quota on the slow interval and nothing else: no status check is what lifts a spend.
     const frozen = held && !behindLanes && !laned
     const quotaAt = readable && !nobody && state.auth?.state !== 'unauthenticated' ? quotaStaleFrom : Number.POSITIVE_INFINITY
-    const dueAt = waitsForHold ? (heldUntil ?? now) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
+    // A held account wakes for its hold's end or for its next reading, whichever is first.
+    const dueAt = waitsForHold ? Math.max(now, Math.min(heldUntil ?? now, quotaAt)) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
     // The question for the end date goes along with the next refresh, so it moves no reading's time.
     return { status: statusDue && !frozen, quota: quotaDue, signInEnd: signInEndAskAt(stored.account, state.auth, now) <= now, dueAt }
   }
