@@ -24,7 +24,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { inboxReadCommitted, type InboxReadReceipt } from '@notrecode/inbox/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { runsGet, runsList } from '@notrecode/runs/contracts'
+import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream, Struct } from 'effect'
 import {
@@ -187,6 +187,18 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         withInvocation({ ...invocation, participant: { id: `mail:${from.id}`, kind: 'automation', onBehalfOf: from } })
 
       /**
+       * The run kinds that are a thread's turns: every kind `agent.run` starts, the native loop's and each external
+       * runtime's (Claude Code, Codex…), read from the registry so a runtime loaded later counts without this plugin
+       * naming it.
+       */
+      const turnKinds = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const kinds = yield* kernel.invoke(runsKinds, {}).pipe(Effect.orElseSucceed(() => []))
+
+        return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
+      })
+
+      /**
        * The agent a thread's last turn ran, and that turn's run id. A CLI runtime's turn runs as
        * `agent.external.<agent>`, not `agent.turn`: missing it left an idle Claude Code thread looking agentless, so its
        * mail was posted and no turn started.
@@ -194,21 +206,19 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const lastTurn = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          let seen = 0
-          // Each mail asks this. The turn is nearly always among the first runs; background runs can push it further down.
-          for (const limit of [4, 50]) {
-            const runs = yield* kernel.invoke(runsList, { threadId, limit }).pipe(Effect.orElseSucceed(() => []))
-            for (const run of runs.slice(seen)) {
-              if (run.kind !== nativeTurnKind && !run.kind.startsWith(externalTurnPrefix)) continue
-              const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: run.runId }))
-              const agent = Option.getOrUndefined(
-                Option.flatMap(detail, found => Option.flatMap(decodeTurnInput(found.input), input => Option.fromUndefinedOr(input.agent))),
-              )
-              if (run.kind === nativeTurnKind || run.kind === `${externalTurnPrefix}${agent}`) return Option.some({ runId: run.runId, agent })
-            }
-            if (runs.length < limit) break
-            seen = runs.length
-          }
+          const kinds = yield* turnKinds
+          // One run, newest first: with only the turn kinds asked for, the newest is the thread's last turn, so a
+          // background job or a warm session's wake never stands in front of it. Asking for the runs of every kind read
+          // 50 of them for each mail, and 46 of those were never looked at.
+          const [run] = yield* kernel
+            .invoke(runsList, { threadId, kinds: kinds.length === 0 ? [nativeTurnKind] : kinds, limit: 1 })
+            .pipe(Effect.orElseSucceed(() => []))
+          if (run === undefined) return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()
+          const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: run.runId }))
+          const agent = Option.getOrUndefined(
+            Option.flatMap(detail, found => Option.flatMap(decodeTurnInput(found.input), input => Option.fromUndefinedOr(input.agent))),
+          )
+          if (run.kind === nativeTurnKind || run.kind === `${externalTurnPrefix}${agent}`) return Option.some({ runId: run.runId, agent })
 
           return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()
         })

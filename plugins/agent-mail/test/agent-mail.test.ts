@@ -261,14 +261,21 @@ const silentRecipient = (follower: { readonly opened: Deferred.Deferred<void>; r
     ]),
   })
 
-/** Records how many runs each `runs.list` answered with. */
-const runsRead = (read: Array<number>) =>
+/** Records the input of every `runs.list` a case asks for. */
+const runsAsked = (asked: Array<typeof runsList.input.Type>) =>
   definePlugin({
-    id: 'agent-mail-test-runs-read',
+    id: 'agent-mail-test-runs-asked',
     version: '0.0.0',
     operations: [],
     setup: Effect.succeed([
-      contribute(runsList).finalize({ name: 'count-runs', band: 'outermost', map: output => Effect.sync(() => (read.push(output.length), output)) }),
+      contribute(runsList).around({
+        name: 'record-runs-asked',
+        wrap: next => input =>
+          Effect.andThen(
+            Effect.sync(() => asked.push(input)),
+            next(input),
+          ),
+      }),
     ]),
   })
 
@@ -308,7 +315,7 @@ const session = <A, E>(
     readonly reads?: Ref.Ref<number>
     readonly silent?: { readonly opened: Deferred.Deferred<void>; readonly ended: Deferred.Deferred<void> }
     readonly gate?: Gate
-    readonly runsRead?: Array<number>
+    readonly runsAsked?: Array<typeof runsList.input.Type>
   },
   use: Effect.Effect<A, E, Kernel | SqlClient.SqlClient | Scope.Scope>,
 ) =>
@@ -372,7 +379,7 @@ const session = <A, E>(
         ...(options.reads === undefined ? [] : [countingReads(options.reads)]),
         ...(options.silent === undefined ? [] : [silentRecipient(options.silent)]),
         ...(options.gate === undefined ? [] : [gated(options.gate)]),
-        ...(options.runsRead === undefined ? [] : [runsRead(options.runsRead)]),
+        ...(options.runsAsked === undefined ? [] : [runsAsked(options.runsAsked)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -534,12 +541,17 @@ describe('agent mail', () => {
   })
 
   it.live(
-    'a mail reads the few newest runs of a thread to find its last turn, and more only when background runs hide it',
+    'a mail asks for one run of a thread to find its last turn, and background runs in front of it do not widen the ask',
     () => {
-      const read: Array<number> = []
+      const asked: Array<typeof runsList.input.Type> = []
+      /** The look that finds the thread's last turn: it keeps out no state, and names the kinds a turn runs as. */
+      const isTurnLook = (threadId: string) => (input: typeof runsList.input.Type) =>
+        input.threadId === threadId && input.states === undefined && input.kind === undefined
+      const turnKindsOf = (input: typeof runsList.input.Type) =>
+        (input.kinds ?? []).length > 0 && (input.kinds ?? []).every(kind => kind === 'agent.turn' || kind.startsWith('agent.external.'))
 
       return session(
-        { pingPong: false, runsRead: read },
+        { pingPong: false, runsAsked: asked },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'many runs' })
@@ -547,18 +559,25 @@ describe('agent mail', () => {
           yield* backgroundRuns({ thread: thread.id, name: 'older', count: 10, at: 1 })
           yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'beta', wait: true })
           const send = Effect.gen(function* () {
-            read.length = 0
+            asked.length = 0
             const mail = yield* kernel.invoke(agentsSend, { to: `thread:${thread.id}`, body: 'FYI: noted.', wake: false })
+            const looks = asked.filter(isTurnLook(thread.id))
 
-            // Something else asks for one run now and then; the longest list is this send's.
-            return { agent: mail.agent, longest: Math.max(...read) }
+            return { agent: mail.agent, limits: looks.map(input => input.limit), kinds: looks.map(turnKindsOf) }
           })
 
           const inFront = yield* send
           yield* backgroundRuns({ thread: thread.id, name: 'newer', count: 6, at: (yield* Clock.currentTimeMillis) + 60_000 })
           const behind = yield* send
 
-          assert.deepStrictEqual({ inFront, behind }, { inFront: { agent: 'beta', longest: 4 }, behind: { agent: 'beta', longest: 17 } })
+          // 10 background runs, then 6 newer ones: none of them is a turn, so one run of a turn kind answers both.
+          assert.deepStrictEqual(
+            [inFront, behind],
+            [
+              { agent: 'beta', limits: [1], kinds: [true] },
+              { agent: 'beta', limits: [1], kinds: [true] },
+            ],
+          )
         }),
       )
     },
