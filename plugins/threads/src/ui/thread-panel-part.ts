@@ -1884,6 +1884,20 @@ const styles = {
   meterToggle: css.class({
     display: 'none',
   }),
+  // ⋯'s own square, held while its code loads (`buttonClasses.iconHeader`): the box the button takes, so the row never
+  // draws it beside Send and moves it under the finger that reaches for it. The 44 px a finger needs is a floor there, so
+  // the seat follows its content on a desk.
+  moreSeat: css.class({
+    display: 'inline-block',
+    width: '30px',
+    height: '30px',
+    phone: { minWidth: 'tap', minHeight: 'tap' },
+    touch: { minWidth: 'tap', minHeight: 'tap' },
+  }),
+  // The model chip's place in the row, between ⋯ and Send, held from the first frame: the chip is a plugin item, its box
+  // a frame or more later, and the row would lose its width and move Send out until it comes. The width is the one the
+  // chip had when this device last drew the thread (`kept-segments.ts`), and `barEnd` drops the seat once it is there.
+  chipSeat: css.class({ display: 'inline-block', width: 'var(--kept-composer-end, 0px)' }),
   meterToggleInput: css.class({ position: 'absolute', inset: 0, margin: 0, opacity: 0, cursor: 'pointer' }),
   meterToggleGlyph: css.class({
     display: 'grid',
@@ -2181,6 +2195,12 @@ const styles = {
     marginLeft: 'auto',
     // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
     minHeight: '32px',
+    // The model chip is a plugin item, drawn a frame or more after the row: `styles.chipSeat` holds its place from the
+    // first frame, and an item's body that is still empty draws nothing there, so the row's line is the seat's alone. The
+    // chip in sight ends the seat — the hold belongs to the seat, never to the placeholders, which is why hiding an empty
+    // body reads the same with a reading kept and without one.
+    '& [data-wb-body-loading]:empty': { display: 'none' },
+    '&:has([id^="model-chip"]) [data-kept-chip]': { display: 'none' },
     // A phone's busy row holds Stop, Steer and the seat at 44 px each: the model chip gives way, never the seat.
     // The gaps fold a step tighter there so the running-tool chip fits beside them.
     phone: { gap: 0.25, minHeight: 'tap' },
@@ -2436,119 +2456,114 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     runId: runControl.runId,
     runActive: runActive(model),
   })
-  return (
-    h.header
-      .class(inputs.label === null ? classes(styles.header, phoneTargets) : classes(styles.header, phoneTargets, styles.sideHeader))
-      .attr('data-part', 'thread-header')
-      // The width the launcher strip had when this device last drew this thread: its icons come with the plugins' kinds, a
-      // render after the first frame, and the strip keeps their room until they do.
-      .style({ '--kept-launchers': `${String(model.keptSegments?.['launchers'] ?? 0)}px` })
-      .onMount(FitHeader({}).pipe(Mount.map(pinned => inputs.wrap(ThreadPanelMessage.HeaderFitted({ pinned })))))
-      .children(
-        inputs.region(ThreadRegions.header, {
-          // A phone's way out and the project's picture come first, before the lineage and the title (iOS's back arrow, then
-          // the avatar, as WhatsApp and Telegram do).
-          'core:back': () => {
-            if (!showsProject) return null
-            const projectLabel = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
+  return h.header
+    .class(inputs.label === null ? classes(styles.header, phoneTargets) : classes(styles.header, phoneTargets, styles.sideHeader))
+    .attr('data-part', 'thread-header')
+    .onMount(FitHeader({}).pipe(Mount.map(pinned => inputs.wrap(ThreadPanelMessage.HeaderFitted({ pinned })))))
+    .children(
+      inputs.region(ThreadRegions.header, {
+        // A phone's way out and the project's picture come first, before the lineage and the title (iOS's back arrow, then
+        // the avatar, as WhatsApp and Telegram do).
+        'core:back': () => {
+          if (!showsProject) return null
+          const projectLabel = model.phoneProject.thread === threadView.threadId ? projectLabelOf(model.phoneProject.project) : ''
 
-            return h.span.style({ display: 'contents' }).children(
-              h.button
-                .key('phone-back')
-                .attr('type', 'button')
-                .attr('data-phone-back', '')
-                .attr('aria-label', 'Back')
-                .class(styles.phoneBack)
-                .on('click', inputs.wrap(ThreadPanelMessage.PressedBack()))
-                .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
-              ...(projectLabel === ''
-                ? []
-                : [
-                    h.span
-                      .key('phone-project')
-                      .attr('data-phone-project', '')
-                      .class(styles.phoneProject)
-                      .children(ProjectMark.draw(h, { name: projectLabel, icon: model.phoneProject.image })),
-                  ]),
-            )
-          },
-          // The start group, then everything after it at the bar's end as DSH's does.
-          'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
-          'core:launchers': () => inputs.launchers(),
-          'core:trail': () => inputs.trail(),
-          'core:title': () => {
-            const title = (() => {
-              if (model.titleDraft !== null)
-                return h.input
-                  .attr('type', 'text')
-                  .attr('id', scopedId('thread-title'))
-                  .attr('aria-label', 'Rename')
-                  .attr('value', model.titleDraft.value)
-                  .class(classes(inputs.label === null ? styles.title : styles.sideTitle, styles.titleField))
-                  .onMount(FocusTitleField({}))
-                  .on('input', ({ value }) => inputs.wrap(ThreadPanelMessage.TypedTitle({ value })))
-                  .on(
-                    'keydown',
-                    ({ key }) => {
-                      if (key === 'Enter') return inputs.wrap(ThreadPanelMessage.CommittedTitle())
-                      if (key === 'Escape') return inputs.wrap(ThreadPanelMessage.CancelledTitle())
-                      return undefined
-                    },
-                    { preventDefault: true },
-                  )
-                  .on('blur', () => inputs.wrap(ThreadPanelMessage.CommittedTitle()))
-              if (inputs.label !== null)
-                return h.div
-                  .class(styles.sideName)
-                  .children(
-                    h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
-                    inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
-                  )
-              const heading = h.h1.attr('id', scopedId('thread-title')).class(styles.title).children(h.span.class(truncate).children(inputs.title))
-              // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
-              // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
-              return inputs.phone && threadView.threadId !== ''
-                ? heading.on('click', () => inputs.wrap(ThreadPanelMessage.BeganTitle({ title: inputs.title })))
-                : heading
-            })()
-            return title
-          },
-
-          'core:actions': () => inputs.headerSlot(),
-          'core:run-state': () =>
-            h.span
-              .attr('id', scopedId('run-state'))
-              .class(styles.runState)
-              .attr('data-state', shownState)
-              .attr('data-waiting-on', waitingOnOf({ answerWait, held: runControl.held !== null, backgroundWait }))
-              // The line above the composer announces a turn in line: said here too, each step up would be read twice.
-              .attr('aria-live', slot === null ? 'polite' : undefined)
-              .children(
-                machine !== '' &&
+          return h.span.style({ display: 'contents' }).children(
+            h.button
+              .key('phone-back')
+              .attr('type', 'button')
+              .attr('data-phone-back', '')
+              .attr('aria-label', 'Back')
+              .class(styles.phoneBack)
+              .on('click', inputs.wrap(ThreadPanelMessage.PressedBack()))
+              .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
+            ...(projectLabel === ''
+              ? []
+              : [
                   h.span
-                    .class(styles.machine)
-                    .attr('data-part', 'thread-machine')
-                    .attr('data-tip', `This thread runs on ${machine}`)
-                    .children(
-                      h.span.class(classes(iconMasks.monitor, styles.runIcon)).attr('aria-hidden', 'true'),
-                      h.span.class(srOnly).children('Runs on '),
-                      h.span.class(truncate).children(machine),
-                    ),
-                ...runStateView(),
-              ),
-          // One home per fact (owner round 44): Replay is the thread ⋯'s entry (`tab-menu-view.ts`); the bar draws only Back
-          // to live, the way out of a replay.
-          'core:replay': () =>
-            threadView.threadId === '' || threadView.replay || threadView.scrub === null
-              ? null
-              : h.button
-                  .attrs({ type: 'button', id: scopedId('thread-replay'), 'aria-label': 'Back to live', 'aria-pressed': 'true', 'data-tip': 'Back to live' })
-                  .class(styles.replayButton)
-                  .on('click', inputs.wrap(fromThreadView(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Scrubbed({ event: ScrubberEvents.Closed() }) }))))
-                  .children(h.span.class(iconMasks.clock).attr('aria-hidden', 'true')),
-        }),
-      )
-  )
+                    .key('phone-project')
+                    .attr('data-phone-project', '')
+                    .class(styles.phoneProject)
+                    .children(ProjectMark.draw(h, { name: projectLabel, icon: model.phoneProject.image })),
+                ]),
+          )
+        },
+        // The start group, then everything after it at the bar's end as DSH's does.
+        'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
+        'core:launchers': () => inputs.launchers(),
+        'core:trail': () => inputs.trail(),
+        'core:title': () => {
+          const title = (() => {
+            if (model.titleDraft !== null)
+              return h.input
+                .attr('type', 'text')
+                .attr('id', scopedId('thread-title'))
+                .attr('aria-label', 'Rename')
+                .attr('value', model.titleDraft.value)
+                .class(classes(inputs.label === null ? styles.title : styles.sideTitle, styles.titleField))
+                .onMount(FocusTitleField({}))
+                .on('input', ({ value }) => inputs.wrap(ThreadPanelMessage.TypedTitle({ value })))
+                .on(
+                  'keydown',
+                  ({ key }) => {
+                    if (key === 'Enter') return inputs.wrap(ThreadPanelMessage.CommittedTitle())
+                    if (key === 'Escape') return inputs.wrap(ThreadPanelMessage.CancelledTitle())
+                    return undefined
+                  },
+                  { preventDefault: true },
+                )
+                .on('blur', () => inputs.wrap(ThreadPanelMessage.CommittedTitle()))
+            if (inputs.label !== null)
+              return h.div
+                .class(styles.sideName)
+                .children(
+                  h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
+                  inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
+                )
+            const heading = h.h1.attr('id', scopedId('thread-title')).class(styles.title).children(h.span.class(truncate).children(inputs.title))
+            // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
+            // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
+            return inputs.phone && threadView.threadId !== ''
+              ? heading.on('click', () => inputs.wrap(ThreadPanelMessage.BeganTitle({ title: inputs.title })))
+              : heading
+          })()
+          return title
+        },
+
+        'core:actions': () => inputs.headerSlot(),
+        'core:run-state': () =>
+          h.span
+            .attr('id', scopedId('run-state'))
+            .class(styles.runState)
+            .attr('data-state', shownState)
+            .attr('data-waiting-on', waitingOnOf({ answerWait, held: runControl.held !== null, backgroundWait }))
+            // The line above the composer announces a turn in line: said here too, each step up would be read twice.
+            .attr('aria-live', slot === null ? 'polite' : undefined)
+            .children(
+              machine !== '' &&
+                h.span
+                  .class(styles.machine)
+                  .attr('data-part', 'thread-machine')
+                  .attr('data-tip', `This thread runs on ${machine}`)
+                  .children(
+                    h.span.class(classes(iconMasks.monitor, styles.runIcon)).attr('aria-hidden', 'true'),
+                    h.span.class(srOnly).children('Runs on '),
+                    h.span.class(truncate).children(machine),
+                  ),
+              ...runStateView(),
+            ),
+        // One home per fact (owner round 44): Replay is the thread ⋯'s entry (`tab-menu-view.ts`); the bar draws only Back
+        // to live, the way out of a replay.
+        'core:replay': () =>
+          threadView.threadId === '' || threadView.replay || threadView.scrub === null
+            ? null
+            : h.button
+                .attrs({ type: 'button', id: scopedId('thread-replay'), 'aria-label': 'Back to live', 'aria-pressed': 'true', 'data-tip': 'Back to live' })
+                .class(styles.replayButton)
+                .on('click', inputs.wrap(fromThreadView(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Scrubbed({ event: ScrubberEvents.Closed() }) }))))
+                .children(h.span.class(iconMasks.clock).attr('aria-hidden', 'true')),
+      }),
+    )
 }
 
 /**
@@ -2686,6 +2701,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       .style({
         '--notre-conversation-text': `${model.threadView.fontSize}px`,
         ...(tinted ? { '--project-hue': String(ProjectMark.hueOf(newPageProject)) } : {}),
+        // The widths the seats a plugin's view fills had when this device last drew this thread: the header's launcher
+        // strip, the place the composer row's model chip takes, and a message's time. Each keeps that room from the first
+        // frame, so the views coming after it move nothing (`kept-segments.ts`).
+        ...KeptSegments.vars(model.keptSegments),
+        // The seat a message's time takes is drawn only where this device kept a width for it: an empty seat would add the
+        // row's own gap before its first item (`timeline-component.ts`, `styles.stampSeat`).
+        '--kept-seat': (model.keptSegments?.['stamp'] ?? 0) > 0 ? 'inline-block' : 'none',
       })
       // The whole panel takes a file drop, not only the composer card: the conversation is the larger, easier target.
       .dropTarget({ accepts: ['Files'], dropEffect: 'copy' })
@@ -2959,39 +2981,51 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                               itemEvent,
                                             ),
                                           ),
-                                          h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                                            // A phone folds the meter line under this small ⓘ beside the model chip (the start group scrolls sideways and hid it).
-                                            model.threadView.threadId !== '' &&
-                                              h.label
-                                                .class(styles.meterToggle)
-                                                .attr('data-meter-toggle', '')
-                                                .attr('aria-label', 'Usage of this thread')
-                                                .children(
-                                                  h.input
-                                                    .class(styles.meterToggleInput)
-                                                    .attr('type', 'checkbox')
-                                                    .attr('aria-label', 'Show usage of this thread'),
-                                                  h.span.class(styles.meterToggleGlyph).attr('aria-hidden', 'true').children('i'),
-                                                ),
-                                            inputs.region(
-                                              ThreadRegions.composerEnd,
-                                              {
-                                                // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
-                                                'core:more': () =>
-                                                  ComposerMore(h, {
-                                                    key: `more:${inputs.panel}`,
-                                                    props: {
-                                                      id: scopedId('composer-more'),
-                                                      threadId: model.threadView.threadId,
-                                                      folderId: scopedId('thread-folder'),
-                                                    },
-                                                  }),
-                                                'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
-                                                'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
-                                              },
-                                              itemEvent,
+                                          h.div
+                                            .class(classes(styles.barEnd, phoneTargets))
+                                            .attr('data-part', 'composer-bar-end')
+                                            .children(
+                                              // A phone folds the meter line under this small ⓘ beside the model chip (the start group scrolls sideways and hid it).
+                                              model.threadView.threadId !== '' &&
+                                                h.label
+                                                  .class(styles.meterToggle)
+                                                  .attr('data-meter-toggle', '')
+                                                  .attr('aria-label', 'Usage of this thread')
+                                                  .children(
+                                                    h.input
+                                                      .class(styles.meterToggleInput)
+                                                      .attr('type', 'checkbox')
+                                                      .attr('aria-label', 'Show usage of this thread'),
+                                                    h.span.class(styles.meterToggleGlyph).attr('aria-hidden', 'true').children('i'),
+                                                  ),
+                                              inputs.region(
+                                                ThreadRegions.composerEnd,
+                                                {
+                                                  // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
+                                                  'core:more': () =>
+                                                    h.span.class(styles.host).children(
+                                                      ComposerMore(h, {
+                                                        key: `more:${inputs.panel}`,
+                                                        props: {
+                                                          id: scopedId('composer-more'),
+                                                          threadId: model.threadView.threadId,
+                                                          folderId: scopedId('thread-folder'),
+                                                        },
+                                                        // Its code loads with the first draw: the seat it will take stands from that frame.
+                                                        fallback: () => h.span.class(styles.moreSeat),
+                                                      }),
+                                                      // The model chip's place, which comes with its own plugin: only a device
+                                                      // with a reading for this thread holds it, so a row never gains a gap.
+                                                      ...((model.keptSegments?.['composer-end'] ?? 0) > 0
+                                                        ? [h.span.class(styles.chipSeat).attr('data-kept-chip', '')]
+                                                        : []),
+                                                    ),
+                                                  'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
+                                                  'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
+                                                },
+                                                itemEvent,
+                                              ),
                                             ),
-                                          ),
                                         ),
                                     ),
                           }),

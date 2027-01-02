@@ -1831,6 +1831,12 @@ const styles = {
   previewWaiting: css.class({ position: 'absolute', width: '1px', height: '1px', opacity: 0 }),
   previewName: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
+  /**
+   * The place a message's time takes beside Copy, held from the first frame: its island is drawn a frame or more later,
+   * and Copy would step left under the hand that reaches for it. The width is the one the time had when this device last
+   * drew the thread (`kept-segments.ts`); the item that draws it takes the place over.
+   */
+  stampSeat: css.class({ display: 'var(--kept-seat, none)', minWidth: 'var(--kept-stamp, 0px)' }),
   /** Under a message: its time and Copy, quiet until the message is hovered or focused (always on touch and the last answer). */
   actions: css.class({
     display: 'flex',
@@ -1847,6 +1853,10 @@ const styles = {
     _groupHover: { opacity: 1 },
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
+    // The place of the time is the seat's own, and only while the time is out: the item that draws it takes the place the
+    // moment it is in the row (`kept-segments.ts`). No other item of the row keeps that width — they hold their own
+    // content, whether or not a reading is kept.
+    '&:has([data-part="timestamp"]) > [data-kept-stamp]': { display: 'none' },
     // On a phone under the project header, a message's time and Copy take no height until the message is touched,
     // focused or holds its keyboard (an open menu), and the newest answer keeps them; focus reveals them in place, so
     // Tab still reaches Copy and the ⋯.
@@ -3795,7 +3805,7 @@ export const Timeline = TimelineDef.make({
       const copy = copyOf(facts, item)
       const cut = item._tag === 'User' && item.cut !== undefined
       const copying = cut && model.copying === item.key && facts.failedWhole?.[MessageLines.key(item.messageId)] === undefined
-      const clock =
+      const meta =
         item.at === 0
           ? []
           : slotItems(h, {
@@ -3813,6 +3823,10 @@ export const Timeline = TimelineDef.make({
               // A meta item may run a page command, as a tool row's does: a reading mark follows its reader.
               onEmit: openedPanel,
             })
+      // The time is one of those items, drawn a frame or more after the row: the seat keeps the place it takes until it
+      // is there, beside whatever the other plugins drew (a Comment, who is reading here), which keep their own width. It
+      // is drawn only where this device kept a reading (`--kept-seat`), so a row never gains a gap before its first item.
+      const clock = item.at === 0 ? meta : [h.span.class(styles.stampSeat).attr('data-kept-stamp', ''), ...meta]
       const copyButton = h.button
         .attr('type', 'button')
         .class(styles.action)

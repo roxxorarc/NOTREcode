@@ -26,4 +26,18 @@ describe('the widths a thread panel keeps for its next load', () => {
     }
     assert.isNull(KeptSegments.retained({ ...saved, segments: {} }, 'a', 1280, 101), 'nothing drawn, nothing reserved')
   })
+  it('publishes one custom property per late seat, and none for a seat the panel no longer measures', () => {
+    const none = { '--kept-launchers': '0px', '--kept-composer-end': '0px', '--kept-stamp': '0px' }
+    assert.deepEqual(KeptSegments.vars(undefined), none, 'a device with no reading reserves nothing')
+    assert.deepEqual(
+      KeptSegments.vars({ launchers: 126, 'composer-end': 206, stamp: 42, 'gone-seat': 90 }),
+      { '--kept-launchers': '126px', '--kept-composer-end': '206px', '--kept-stamp': '42px' },
+      'each seat keeps the width it was drawn at, and an older name keeps none',
+    )
+    assert.deepEqual(
+      KeptSegments.vars({ launchers: Number.NaN, 'composer-end': -8.4, stamp: 0 }),
+      none,
+      'a box that drew nothing, or one that makes no sense, reserves no width',
+    )
+  })
 })
