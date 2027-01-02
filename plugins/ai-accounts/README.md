@@ -348,9 +348,9 @@ Cheapest source first ([plans/09-decisions.md](../../plans/09-decisions.md), "Ac
    them. Concurrent selects and `accounts.refresh` join the read already running instead of starting another. A usage
    read that answers proves the sign-in: one process per stale account, not two. Measured on macOS arm64 with claude
    2.1.314: `get_usage` answered in 1.5–1.75 s (three runs), `claude auth status` in 0.7 s.
-4. **Background refresh (`refreshIntervalMs`, off).** Calls `accounts.refresh` for local accounts every interval, after
+4. **Background refresh (`refreshIntervalMs`, off).** ~~Calls `accounts.refresh` for local accounts every interval, after
    a first full interval (a boot starts no process), so selects rarely wait. Off by default: it spends process starts
-   while nobody routes.
+   while nobody routes.~~ **Proven 2027-01-02** by `plugins/ai-accounts/test/accounts.test.ts` ("the background refresher is off by default; with refreshIntervalMs it re-reads stale accounts on its own")
 
 Why probing on select is now on by default: it costs at most one CLI start per stale account per TTL and no tokens,
 never more than the deadline in latency, and an account used for turns stays fresh for free. Without it, routing after

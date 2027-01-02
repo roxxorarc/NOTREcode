@@ -25,7 +25,7 @@ On by default: it only reads, stores nothing and starts nothing.
 ## Proof
 
 - `test/toolkit.test.ts`: the read on a real kernel (sources, owners, read-only vs may write, a plugin that is off,
-  an unknown thread).
+  ~~an unknown thread~~ **Proven 2027-01-02** by `plugins/agent-toolkit/test/toolkit.test.ts` ("an unknown thread fails with a next step instead of an empty toolkit")).
 - `test/ui.effect.test.ts`: the panel's scenes (pills, tabs, filter, a thread switch, Retry, two instances).
 - `test/panel.system.test.ts`: the panel in the running app, desktop and phone screenshots under
   `artifacts/`.

@@ -3,7 +3,7 @@
 On-demand workers. A `ComputeProvider` contract as operations (`compute.adapter.create | start | destroy`, one `impl`
 per provider plugin, matched on the provider name), a durable provisioning run per machine, an XState lifecycle, a
 one-time enrollment token per machine, idle-TTL release, and the cost of spawned capacity in `usage.record` so budgets
-count it. `fleet.run { labels }` can provision a matching worker when no connected one carries the labels (off by default).
+count it. ~~`fleet.run { labels }` can provision a matching worker when no connected one carries the labels (off by default).~~ **Proven 2027-01-02** by `plugins/compute/test/compute.test.ts` ("fleet.run --labels provisions a matching worker on demand when the policy allows it, and refuses when it is off")
 
 Answers `MUST` VT17 / L8 / L9 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md) (user ruling 2026-11-25,
 [plans/09-decisions.md](../../plans/09-decisions.md)).

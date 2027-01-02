@@ -22,7 +22,7 @@ the thread still opens on its "Since you left" line, without the row.
    check of an installation in one call. It says what changed since the caller last asked: the landing queue and its last
    landings, main (red, green or not fully checked), each machine's load and free disk, account quota, the thread's live
    subagents, and the owner's asks nobody started or that wait for a decision. Levels decide a change, not raw numbers
-   (load `fine`/`busy`/`overloaded`, free disk under 50 GB `low`, quota under 20% `low`). A source that fails is listed as unknown.
+   (load `fine`/`busy`/`overloaded`, free disk under 50 GB `low`, quota under 20% `low`). ~~A source that fails is listed as unknown.~~ **Proven 2027-01-02** by `plugins/catch-up/test/installation.test.ts` ("a source that fails is unknown, and what it said before is compared once it answers again")
    The whole check waits 1 s: a slower source is shown as it last answered, with its age, or as unknown when it never did.
    A source that answers a caller for the first time is listed as it stands, never as changes.
    Its read goes on for up to two minutes, checks made meanwhile share it, and the next check has the answer. This machine is read through `machine.status`, which

@@ -46,9 +46,11 @@ instead:
 2. `since.message` is a message id **plus `threadId`**. It resolves to the newest checkpoint whose `messageSeq` is at or
    before the message: the turn that message started, for a request posted before its turn.
 
-No checkpoint at or before the reference is refused (`CheckpointSinceUnavailable`, with the recovery: run a turn, or pass
-a checkpoint id); an unknown reference is refused the same way. The result carries the baseline it resolved
-(`checkpointId`, `messageSeq`), the files with `additions`/`deletions` (null when the patch has no section for that file:
+~~No checkpoint at or before the reference is refused (`CheckpointSinceUnavailable`, with the recovery: run a turn, or pass
+a checkpoint id); an unknown reference is refused the same way.~~ **Proven 2027-01-02** by
+`plugins/checkpoints/test/checkpoints.system.test.ts` ("diff since a turn or a message: the checkpoint taken at or before
+it bounds the file list, counts and patch; a message with none refuses with a hint"). The result carries the baseline it
+resolved (`checkpointId`, `messageSeq`), the files with `additions`/`deletions` (null when the patch has no section for that file:
 a binary file, a file too large to compare line by line, an untracked file of a git member, or a patch cut before it), the unified
 `--git` patch, and `patchTruncated`. The patch is bounded by `maxBytes` (default 60 000, cut at a file boundary); the
 jj/git runner itself keeps at most 64 KiB of output. A blob checkpoint compares the blobs it recorded against the files

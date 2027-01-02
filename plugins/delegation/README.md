@@ -64,9 +64,9 @@ The numbers come from [the delegation-limits evals](../../verification/evals/del
 
 ## A time limit on one subagent (off by default)
 
-Most subagents end in minutes and some may take days, so there is no global limit: `timeLimitMinutes` on a task, or
+~~Most subagents end in minutes and some may take days, so there is no global limit: `timeLimitMinutes` on a task, or
 `agent.timeLimit` later, limits that one subagent. The first message names the end in UTC; a change is posted to its
-thread and starts no turn.
+thread and starts no turn.~~ **Proven 2027-01-02** by `plugins/delegation/test/time-limit.effect.test.ts` ("stops it at its limit, keeps its work and tells its coordinator once")
 
 1. All time counts: waiting in line, for a person, for a quota or for a server that was down. The server looks every 30
    seconds, and one whose time passed while no server ran is stopped at the next look.
