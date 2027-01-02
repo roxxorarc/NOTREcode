@@ -71,6 +71,10 @@ project file cannot repoint a home's database. A driver's own options live in a 
 (`storage.sqlite.synchronous`, `storage.libsql.url`/`authToken`); a credential there is a `secret:ALIAS` the open resolves
 through `resolveSecret` (the runtime passes its Secrets), never the value itself.
 
+Another engine running the same plugin SQL is a claim of its own, tracked as CF2 in
+[plans/17](../../plans/17-verification-debt.md). The `unknown` in the example above is the error a driver's `open` may
+fail with, not an open item.
+
 ### SQLite
 
 `SqlitePlatform.node({ filename })` opens through Node's `node:sqlite` (`@effect/sql-sqlite-node`), `.bun({ filename })`
