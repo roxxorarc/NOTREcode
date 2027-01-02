@@ -8,6 +8,7 @@ import { sharedPanelsGet } from '@notrecode/shared-panels/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import type { PageStatePort, PageStateValues } from '@notrecode/web-plugin/sandboxed-page'
+import type { PanelNotice } from '@notrecode/web-plugin/shared-panel'
 import { Effect, Exit, Option, Queue, type Schema, Scope, Stream } from 'effect'
 import { type Device, makeDevice } from '@notrecode/shared-panels-test/device'
 import { readersPlugin } from '@notrecode/shared-panels-test/readers-plugin'
@@ -45,8 +46,11 @@ const open = Effect.fnUntraced(function* (device: Device, at: { readonly thread:
     /** Waits until the count the server holds for the page passes. */
     counted: (test: (count: number) => boolean) =>
       Effect.map(Stream.runHead(Stream.filter(errors, (read): read is PageErrors => read !== null && test(read.count))), found => Option.getOrThrow(found)),
-    /** Waits until the notice is one of these, and returns it. */
-    notice: (test: (text: string | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(notice, test)), Option.getOrThrow),
+    /** Waits until the notice is one of these, and returns it, or null while the page tells nothing. */
+    notice: (test: (notice: PanelNotice | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(notice, test)), Option.getOrThrow),
+    /** Waits until one of the notices to tell is this one, and returns it: a page that tells nothing never matches. */
+    says: (test: (notice: PanelNotice) => boolean) =>
+      Effect.map(Stream.runHead(Stream.filter(Stream.filter(notice, (found): found is PanelNotice => found !== null), test)), Option.getOrThrow),
     /** Waits until the prepared message passes, and returns it. */
     prepared: (test: (text: string | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(prepared, test)), Option.getOrThrow),
     /** Waits until whether the person may only look passes, and returns it. */
@@ -332,7 +336,10 @@ describe('the notice of a page', () => {
         assert.isNull(yield* card.notice(any))
         assert.isFalse(yield* card.lookOnly(() => true), 'the thread’s creator may edit, so nothing offers Ask to edit')
         yield* store(kernel, at.thread, page({ continues: true, body: 'second' }))
-        assert.include(yield* card.notice(text => text !== null), 'A newer version of this page is below')
+        assert.deepStrictEqual(yield* card.says(() => true), {
+          kind: 'superseded',
+          text: 'Older version. The newest version is below and has every value from this page.',
+        })
         frame.set('done/passport', true)
         const { values } = yield* frame.gets(({ seen }) => seen === 1)
         assert.deepStrictEqual(values, { 'done/passport': true })
@@ -349,7 +356,7 @@ describe('the notice of a page', () => {
         const card = yield* open(device, at)
         const frame = yield* openFrame(card.port)
         frame.set('total', 3, false)
-        assert.include(yield* card.notice(text => text !== null), 'you can read this thread, but not write in it')
+        assert.include((yield* card.says(found => found.kind === 'read-only')).text, 'you can read this thread, but not write in it')
         assert.isTrue(yield* card.lookOnly(only => only), 'a reader is told they may only look, so the card offers Ask to edit')
         const { values } = yield* frame.gets(({ seen }) => seen === 1)
         assert.deepStrictEqual(values, { total: 3 })
@@ -364,9 +371,12 @@ describe('the notice of a page', () => {
         const { kernel, thread } = yield* trip
         const unnamed = yield* store(kernel, thread, page({ name: '' }))
         const card = yield* open(yield* makeDevice(kernel), { thread, artifact: unnamed })
-        assert.strictEqual(
-          yield* card.notice(text => text !== null),
-          'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.',
+        assert.deepStrictEqual(
+          { ...(yield* card.says(() => true)) },
+          {
+            kind: 'not-kept',
+            text: 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.',
+          },
         )
       }),
     ),
@@ -378,14 +388,14 @@ describe('the notice of a page', () => {
         const { kernel, ...at } = yield* trip
         const card = yield* open(yield* makeDevice(kernel), at)
         yield* store(kernel, at.thread, page({ continues: true, body: 'second' }))
-        yield* card.notice(text => text?.includes('newer version') === true)
+        yield* card.says(found => found.kind === 'superseded')
         card.port.withoutScripts()
-        assert.strictEqual(
-          yield* card.notice(text => text?.includes('scripts') === true),
-          'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.',
+        assert.deepStrictEqual(
+          { ...(yield* card.says(found => found.text.includes('scripts'))) },
+          { kind: 'failed', text: 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.' },
         )
         yield* makeFrame(card.port)
-        yield* card.notice(text => text?.includes('newer version') === true)
+        yield* card.says(found => found.kind === 'superseded')
       }),
     ),
   )

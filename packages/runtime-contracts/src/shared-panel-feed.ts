@@ -83,10 +83,22 @@ export type SharedPanelEntry = typeof SharedPanelEntry.Type
 /** The id a panel stands for, or null while nothing does. */
 const PanelName = Schema.NullOr(Schema.String)
 
+/**
+ * Why a panel takes no changes. A superseded copy is one a newer version of the same panel replaced: every value it
+ * holds is in that newer one, so its words say where the values are, never that what was set here was lost.
+ */
+export const PanelClosed = Schema.Struct({
+  text: Schema.String.annotate({ description: 'Plain words for the person, saying why the panel cannot be written.' }),
+  superseded: Schema.Boolean.annotate({
+    description: 'A newer version of the same panel is shown below and holds every value: nothing set here is lost.',
+  }),
+})
+export type PanelClosed = typeof PanelClosed.Type
+
 /** Tagged, so another kind of news can come through the same feed later. */
 const SharedPanelsWatchElement = Schema.TaggedStruct('Values', {
   panel: PanelName,
-  closed: Schema.NullOr(Schema.String),
+  closed: Schema.NullOr(PanelClosed),
   all: Schema.Boolean,
   entries: Schema.Array(SharedPanelEntry),
   you: Schema.NullOr(Schema.String).annotate({
@@ -154,7 +166,7 @@ export const sharedPanelsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Follow one shared panel of a thread, a project or the installation: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. `since` names the panel and the newest revision the client already holds, so the first element then carries only the entries changed after it, when the panel is still that one and not too far behind. `upTo` is the newest revision the client holds once it applied the element, so a client knows its own changes have come back. The values each person keeps for themselves are stored under `person/<id>/`, which `you` names for the watcher. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written.',
+    'Follow one shared panel of a thread, a project or the installation: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. `since` names the panel and the newest revision the client already holds, so the first element then carries only the entries changed after it, when the panel is still that one and not too far behind. `upTo` is the newest revision the client holds once it applied the element, so a client knows its own changes have come back. The values each person keeps for themselves are stored under `person/<id>/`, which `you` names for the watcher. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written, and whether a newer version of it holds every value.',
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: PanelKind,

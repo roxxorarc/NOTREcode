@@ -74,14 +74,14 @@ const setValue = (kernel: KernelShape, input: Value) =>
     })
     .pipe(withInvocation(alice))
 
-const older = 'A newer version of this page is below'
+const older = { text: 'Older version. The newest version is below and has every value from this page.', superseded: true }
 
 const refusedAsOlder = (kernel: KernelShape, input: Value) =>
   Effect.gen(function* () {
     const refused = yield* Effect.flip(setValue(kernel, input))
     assert.instanceOf(refused, SharedPanelRefused)
     assert.strictEqual(refused.reason, 'closed')
-    assert.include(refused.message, older)
+    assert.include(refused.message, 'Older version.')
   })
 
 describe('a page stored with artifacts.put', () => {

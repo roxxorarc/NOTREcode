@@ -32,7 +32,7 @@ import {
 import { presenceIdOf } from '@notrecode/runtime-contracts/presence-key'
 import { followThreadPurge, isThreadNotFound } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Effect, Layer, Option, Record, RcMap, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Context, Effect, Equal, Layer, Option, Record, RcMap, Schema, Semaphore, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
@@ -268,7 +268,7 @@ const follow = (options: {
         if (shown.panel !== before.panel) return [yield* read(true)]
 
         // Only the words changed: the entries the view holds are still right.
-        return shown.closed === before.closed
+        return Equal.equals(shown.closed, before.closed)
           ? []
           : [{ _tag: 'Values', ...shown, all: false, entries: [], you, upTo: cursor, personal } satisfies SharedPanelsWatchElement]
       })
@@ -626,7 +626,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           if (found.closed !== null) {
             return yield* new SharedPanelRefused({
               reason: 'closed',
-              message: found.closed,
+              message: found.closed.text,
               hint: 'Use the panel the thread shows now; this one only shows what was set.',
             })
           }

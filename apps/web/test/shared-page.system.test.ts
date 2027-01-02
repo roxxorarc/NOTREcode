@@ -143,7 +143,7 @@ const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const cardFrame = 'figure[data-artifact-card="html"] iframe'
 const fullFrame = '[data-artifact-fullscreen] iframe'
 const schemes = ['light', 'dark'] as const
-const takenOver = 'A newer version of this page is below. Changes here are not saved.'
+const takenOver = 'Older version. The newest version is below and has every value from this page.'
 /** What the card says while the plugin is off. Only the owner is told that it is: the server tells others nothing of its plugins. */
 const pluginOff = {
   owner: 'Changes here are not saved: the plugin that saves them is off. Enable it with notre plugins enable shared-panels.',

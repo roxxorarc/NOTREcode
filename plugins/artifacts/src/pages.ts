@@ -18,6 +18,12 @@ import { makePageErrors, pageErrorContributions } from './page-errors.ts'
 
 const pageKind = 'page'
 
+/**
+ * An older copy of a page whose values went to a newer version of it: the card says so at its top, with one press that
+ * goes to the version that holds them, and takes no press itself. Nothing it shows was lost, so it never says so.
+ */
+const olderVersion = { text: 'Older version. The newest version is below and has every value from this page.', superseded: true }
+
 /** Which artifact is which page of a thread. `version` counts per thread; the highest one of a page is its newest. */
 export const artifactPagesMigration: Migration = {
   id: '005-artifact-pages',
@@ -244,7 +250,7 @@ export const artifactPages = Effect.fn('artifacts pages setup')(function* (
           ? Effect.undefined
           : Effect.map(store.pageOf({ thread, artifact: id }), found => {
               if (found === undefined) return undefined
-              return found.newest ? { panel: found.page } : { panel: found.page, closed: 'A newer version of this page is below' }
+              return found.newest ? { panel: found.page } : { panel: found.page, closed: olderVersion }
             }),
     }),
     ...pageErrorContributions(pageErrors, store.pageOf, catalog.get),

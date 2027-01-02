@@ -7,7 +7,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
-import { SharedPanelFailure, sharedPanelsSet, sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
+import { type PanelClosed, SharedPanelFailure, sharedPanelsSet, sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { SharedPanels, sharePanel } from '@notrecode/runtime-contracts/shared-panels'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { openSharedPanel } from '@notrecode/web-plugin/shared-panel'
@@ -495,7 +495,7 @@ describe('a change that is not saved', () => {
   it.effect('stays in the window while the owner closed the panel, or knows none', () =>
     run(
       Effect.gen(function* () {
-        const panels = new Map<string, { readonly panel: string; readonly closed?: string }>([['old', { panel: 'notes' }]])
+        const panels = new Map<string, { readonly panel: string; readonly closed?: PanelClosed }>([['old', { panel: 'notes' }]])
         const notes = definePlugin({
           id: 'notes',
           version: '1',
@@ -508,7 +508,7 @@ describe('a change that is not saved', () => {
         const old = yield* open(one, { thread: 't1', kind: 'note', id: 'old' })
         yield* old.set('text', 'kept')
         yield* until(kernel, 'kept', { thread: 't1', kind: 'note', id: 'old' })
-        panels.set('old', { panel: 'notes', closed: 'A newer version is open.' })
+        panels.set('old', { panel: 'notes', closed: { text: 'A newer version is open.', superseded: false } })
         yield* refresh
         assert.strictEqual(yield* old.says('closed'), 'A newer version is open. Changes here are not saved.')
         const before = one.sent.length

@@ -38,7 +38,7 @@ import {
   ballotOf,
   noticeOf,
   type PanelError,
-  type PanelNotice,
+  PanelNotice,
   type PanelState,
   received,
   refused,
@@ -52,6 +52,9 @@ import {
   waitedLong,
   wireChanges,
 } from './shared-panel-state.ts'
+
+/** The notice's shape, for a view whose own messages carry one (a page's card draws the one a newer version sends first). */
+export { PanelNotice }
 
 /** `thread` or `project` names whose panel it is; with neither it is the installation's. */
 interface PanelPlace {
@@ -95,6 +98,8 @@ export interface SharedPanel {
   readonly dismissGaveWay: Effect.Effect<void>
   /** The one thing to tell the person about their changes, null while there is nothing to tell. */
   readonly notice: Stream.Stream<PanelNotice | null>
+  /** The panel the server keeps these values in, a page's own name for a page; null until the feed names one. */
+  readonly panel: Stream.Stream<string | null>
   /** The line that says how votes are seen (`shared` values), null while the kind keeps them private or has none. */
   readonly ballot: Stream.Stream<string | null>
   /** The other views that look at the panel and where each is, with `look`; always empty without it. */
@@ -756,6 +761,10 @@ export const openSharedPanel = Effect.fnUntraced(function* (at: PanelOptions): E
     notice: SubscriptionRef.changes(state).pipe(
       Stream.map(noticeOf),
       Stream.changesWith((one, two) => Equal.equals(one, two)),
+    ),
+    panel: SubscriptionRef.changes(state).pipe(
+      Stream.map(now => now.panel ?? null),
+      Stream.changes,
     ),
     ballot: SubscriptionRef.changes(state).pipe(
       Stream.map(ballotOf),

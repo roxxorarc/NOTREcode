@@ -5,7 +5,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { AskToEdit } from '@notrecode/web-plugin/shared-panel'
+import { AskToEdit, PanelNotice } from '@notrecode/web-plugin/shared-panel'
 import { sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -69,8 +69,10 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   Loaded: { card: Schema.NullOr(RenderCard) },
   Failed: { message: Schema.String },
   Fullscreen: { open: Schema.Boolean },
-  /** The line under a page that keeps what people set, or `null` for none. */
-  Noticed: { notice: Schema.NullOr(Schema.String) },
+  /** The one thing to tell about the page, or `null` for none. */
+  Noticed: { notice: Schema.NullOr(PanelNotice) },
+  /** The page's name, which is the panel that keeps its values; empty until the feed names it. */
+  Paged: { page: Schema.String },
   /** Whether the person may only look at the page's thread: then the notice offers Ask to edit. */
   LookOnly: { lookOnly: Schema.Boolean },
   /** The person pressed Ask to edit. */
@@ -99,6 +101,10 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   DismissPrepared: {},
   /** The port forgot the message. */
   PreparedTaken: {},
+  /** The person pressed Go to newest version on an older copy of a page. */
+  GoToNewest: {},
+  /** It went to the newest version: nothing of the card changes with it. */
+  WentToNewest: {},
 })
 
 /** What the finished call stored; none while it has no result, or failed. */
@@ -123,7 +129,9 @@ class CardPage extends Context.Service<
   {
     /** Opens it the first time; undefined where there is no thread to keep anything in. */
     readonly port: Effect.Effect<PageStatePort | undefined>
-    readonly notices: Stream.Stream<string | null>
+    readonly notices: Stream.Stream<PanelNotice | null>
+    /** The page's name, which is the panel that keeps its values. */
+    readonly panel: Stream.Stream<string | null>
     readonly lookOnly: Stream.Stream<boolean>
     /** Asks those who may share the thread to let this person edit it; fails with what to do next. */
     readonly askEdit: Effect.Effect<void, string>
@@ -156,6 +164,7 @@ class CardPage extends Context.Service<
         return {
           port: Effect.succeed(undefined),
           notices: Stream.empty,
+          panel: Stream.empty,
           lookOnly: Stream.empty,
           askEdit: Effect.fail('This card has no thread to ask about.'),
           givenWay: Stream.empty,
@@ -177,6 +186,7 @@ class CardPage extends Context.Service<
       return {
         port: Effect.map(opened, ({ port }) => port),
         notices: Stream.unwrap(Effect.map(opened, ({ notice }) => notice)),
+        panel: Stream.unwrap(Effect.map(opened, ({ panel }) => panel)),
         lookOnly: Stream.unwrap(Effect.map(opened, ({ lookOnly }) => lookOnly)),
         askEdit: AskToEdit.request('threads.request', thread).pipe(Effect.provideService(KernelClient, client)),
         givenWay: Stream.unwrap(Effect.map(opened, ({ givenWay }) => givenWay)),
@@ -266,6 +276,19 @@ export class DismissGaveWay extends Command.Service<DismissGaveWay>()('artifact-
   static readonly layer = this.toLayer(Effect.map(CardPage, page => () => page.dismissGaveWay.pipe(Effect.as(RenderCardMessage.GaveWay({ given: false })))))
 }
 
+/**
+ * Go to newest version, on an older copy of a page: the newest card of the same page is scrolled to the top of what shows
+ * it. Two cards of one page carry the same `data-artifact-page`, its name; only the older ones are marked as such.
+ */
+export const ScrollToNewest = Command.make('artifact-card/ScrollToNewest', { args: { page: Schema.String } }, ({ page }) =>
+  Effect.sync(() => {
+    const drawn = [...(globalThis.document?.querySelectorAll(`[data-artifact-page="${page}"]:not([data-artifact-older])`) ?? [])]
+    const newest = drawn.find(element => element.getClientRects().length > 0) ?? drawn[0]
+    newest?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    return RenderCardMessage.WentToNewest()
+  }),
+)
+
 export class AskEdit extends Command.Service<AskEdit>()('artifact-card/AskEdit', { args: {}, success: RenderCardMessage, mode: 'queue' }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -292,6 +315,8 @@ const styles = {
   frame: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: 0, backgroundColor: 'bg' }),
   notice: css.class({ display: 'grid', gap: 0.5, paddingBlock: 0.5, paddingInline: 1 }),
   noticeText: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
+  // An older copy of the page: the card's own words, at its body size, never the quiet grey of a line about a change.
+  olderText: css.class({ margin: 0, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
   noticeActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   // The page's own words, kept apart from ours: its line breaks stay, a long one scrolls inside.
   prepared: css.class({ margin: 0, fontSize: 'sm', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '160px', overflowY: 'auto' }),
@@ -341,7 +366,9 @@ const RenderCardModel = Schema.Struct({
   error: Schema.String,
   fullScreen: Schema.Boolean,
   registry: Schema.Int,
-  notice: Schema.NullOr(Schema.String),
+  notice: Schema.NullOr(PanelNotice),
+  /** The page's name, empty for a page that keeps nothing or before the feed named it. */
+  page: Schema.String,
   /** The person may only look at the page's thread, and what became of their Ask to edit. */
   lookOnly: Schema.Boolean,
   /** The notice holds values of the person that gave way: Use mine and Dismiss are drawn. */
@@ -363,10 +390,14 @@ const RenderCardDef = Html.component({ name: 'ArtifactCard', model: RenderCardMo
 
 const caption = (card: RenderCard): string => `${card.title}${card.truncated ? ` (shortened to ${maxChars.toLocaleString('en')} characters)` : ''}`
 
-/** The stored page in its sandboxed frame: scripts run on an opaque origin, and its document allows no network. */
-const pageFrame = RenderCardDef.fragment((h, card: RenderCard, full: boolean) => {
+/**
+ * The stored page in its sandboxed frame: scripts run on an opaque origin, and its document allows no network. An older
+ * copy of the page keeps its frame readable and takes no press: what its values became is in the version below it.
+ */
+const pageFrame = RenderCardDef.fragment((h, card: RenderCard, full: boolean, older: boolean) => {
   const shown = { label: card.title, html: card.source, ...(card.state === undefined ? {} : { state: card.state }) }
-  return full ? SandboxedPage.frame(h, shown).class(styles.fullFrame) : SandboxedPage.frame(h, { ...shown, fit: { min: 48, max: 360 } }).class(styles.frame)
+  const frame = full ? SandboxedPage.frame(h, shown) : SandboxedPage.frame(h, { ...shown, fit: { min: 48, max: 360 } })
+  return frame.attr('inert', older ? '' : undefined).class(full ? styles.fullFrame : styles.frame)
 })
 
 /** The diagram through the diagrams plugin's `markdown.code:mermaid` item, or its source when no plugin draws it. */
@@ -380,16 +411,31 @@ const diagram = RenderCardDef.fragment((h, card: RenderCard, key: string) => {
         .children(...drawn)
 })
 
-const body = RenderCardDef.fragment((h, card: RenderCard, full: boolean) =>
-  card.kind === 'html' ? pageFrame(h, card, full) : diagram(h, card, `artifact-card:${full ? 'full' : 'inline'}:${card.title}`),
+const body = RenderCardDef.fragment((h, card: RenderCard, full: boolean, older: boolean) =>
+  card.kind === 'html' ? pageFrame(h, card, full, older) : diagram(h, card, `artifact-card:${full ? 'full' : 'inline'}:${card.title}`),
 )
 
 /**
- * Drawn after the frame, so the frame keeps its place and its page when the line comes or goes. Below the line is a button
- * for each command it names, which the app runs.
+ * The one thing to tell about the page. An older copy of it: first in the card, above the frame, in the card's own words
+ * and size, with the one press that goes to the version that holds every value. Any other: after the frame, so the frame
+ * keeps its place and its page when the line comes or goes, with a button for each command the line names.
  */
-const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: boolean) => {
-  if (model.notice === null) return []
+const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: boolean, first: boolean) => {
+  const notice = model.notice
+  if (notice === null || (notice.kind === 'superseded') !== first) return []
+  if (first)
+    return h.div
+      .attr('data-artifact-notice', '')
+      .class(styles.notice)
+      .children(
+        h.p.attr('role', 'status').class(styles.olderText).children(notice.text),
+        h.div.class(styles.noticeActions).children(
+          Button(h, { props: { type: 'button' }, onPress: RenderCardMessage.GoToNewest() })
+            .attr('data-artifact-go-newest', '')
+            .class(buttonClasses.secondarySm)
+            .children('Go to newest version'),
+        ),
+      )
   // A page the person may only look at says nothing in the thread: the thread's one Ask to edit line above the composer
   // says it for every card and page (owner, 30 Dec: "we shouldnt have that 10 times on the screen"). Full screen hides
   // that line, so there the page draws the kit's one-line notice, its words and Ask to edit side by side.
@@ -402,7 +448,7 @@ const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: bool
         model.asked === 'failed' ? h.p.attr('role', 'alert').attr('data-artifact-ask-error', '').class(inlineError).children(model.askError) : [],
         AskToEdit.notice(h, {
           marker: 'artifact-look-only',
-          text: model.notice,
+          text: notice.text,
           status: model.asked === 'no' ? 'idle' : model.asked,
           onAsk: RenderCardMessage.AskEdit(),
         }),
@@ -412,8 +458,8 @@ const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: bool
       .attr('role', 'status')
       .attr('data-artifact-notice', '')
       .class(styles.noticeText)
-      .children(...PanelParts.inlineCode(h, model.notice)),
-    HintActions.buttons(h, model.notice),
+      .children(...PanelParts.inlineCode(h, notice.text)),
+    HintActions.buttons(h, notice.text),
     model.given
       ? h.div.class(styles.noticeActions).children(
           Button(h, { props: { type: 'button' }, onPress: RenderCardMessage.UseMine() })
@@ -498,6 +544,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
       fullScreen: false,
       registry: 0,
       notice: null,
+      page: '',
       lookOnly: false,
       given: false,
       asked: 'no',
@@ -513,6 +560,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
     Failed: ($, { message }) => $.evolve({ loading: false, error: message }),
     Fullscreen: ($, { open }) => $.evolve({ fullScreen: open }),
     Noticed: ($, { notice }) => $.evolve({ notice }),
+    Paged: ($, { page }) => $.evolve({ page }),
     LookOnly: ($, { lookOnly }) => $.evolve({ lookOnly }),
     GaveWay: ($, { given }) => $.evolve({ given }),
     UseMine: $ => $.evolve({}).run(UseMine.make()),
@@ -535,6 +583,8 @@ export const RenderCardNoDeps = RenderCardDef.make({
     },
     DismissPrepared: $ => $.evolve({ prepared: null }).run(TakePrepared.make()),
     PreparedTaken: $ => $.evolve({}),
+    GoToNewest: $ => $.evolve({}).run(ScrollToNewest.make({ page: $.model.page })),
+    WentToNewest: $ => $.evolve({}),
   },
   subscriptions: ({ model }) => [
     model.card?.kind === 'mermaid'
@@ -545,6 +595,12 @@ export const RenderCardNoDeps = RenderCardDef.make({
       : Subscription.make(
           'notice',
           Stream.unwrap(Effect.map(CardPage, page => page.notices)).pipe(Stream.map(notice => RenderCardMessage.Noticed({ notice }))),
+        ),
+    model.card?.state === undefined
+      ? false
+      : Subscription.make(
+          'panel',
+          Stream.unwrap(Effect.map(CardPage, page => page.panel)).pipe(Stream.map(page => RenderCardMessage.Paged({ page: page ?? '' }))),
         ),
     model.card?.state === undefined
       ? false
@@ -574,9 +630,13 @@ export const RenderCardNoDeps = RenderCardDef.make({
       return model.error === ''
         ? h.span.attr('data-artifact-card', model.loading ? 'loading' : 'none')
         : h.p.attr('role', 'alert').attr('data-artifact-card', 'failed').class(inlineError).children(model.error)
+    const older = model.notice?.kind === 'superseded'
     return h.div.children(
       h.figure
         .attr('data-artifact-card', card.kind)
+        // The page's name, which every card of that page carries and which only an older copy is marked beside.
+        .attr('data-artifact-page', model.page === '' ? undefined : model.page)
+        .attr('data-artifact-older', older ? '' : undefined)
         .attr(sharedPanelAttribute, card.panel === undefined ? undefined : 'page')
         .attr(sharedIdAttribute, card.panel)
         .class(styles.card)
@@ -588,8 +648,9 @@ export const RenderCardNoDeps = RenderCardDef.make({
               .class(buttonClasses.secondarySm)
               .children('Open full screen'),
           ),
-          model.fullScreen ? [] : body(h, card, false),
-          model.fullScreen ? [] : noticeLine(h, model, false),
+          model.fullScreen ? [] : noticeLine(h, model, false, true),
+          model.fullScreen ? [] : body(h, card, false, older),
+          model.fullScreen ? [] : noticeLine(h, model, false, false),
           model.fullScreen ? [] : errorLine(h, model),
           model.fullScreen ? [] : preparedLine(h, model),
         ),
@@ -609,8 +670,9 @@ export const RenderCardNoDeps = RenderCardDef.make({
                   .class(buttonClasses.secondarySm)
                   .children('Close full screen'),
               ),
-              body(h, card, true),
-              noticeLine(h, model, true),
+              noticeLine(h, model, true, true),
+              body(h, card, true, older),
+              noticeLine(h, model, true, false),
               errorLine(h, model),
               preparedLine(h, model),
             )

@@ -6,6 +6,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Predicate, Schema } from 'effect'
 import {
   oneOwner,
+  PanelClosed,
   PanelCount,
   PanelId,
   PanelKey,
@@ -129,7 +130,7 @@ export const sharedPanelsCheck = defineOperation({
     Schema.TaggedStruct('Unknown', {}),
     Schema.TaggedStruct('Panel', {
       panel: Schema.String,
-      closed: Schema.NullOr(Schema.String),
+      closed: Schema.NullOr(PanelClosed),
       bad: Schema.Array(PanelKey),
       conditions: Schema.Array(PanelCondition),
     }),
@@ -259,8 +260,8 @@ export const sharedPanelsSeenChanged = defineOperation({
 
 interface Resolved {
   readonly panel: string
-  /** Plain words for the person that say why the panel cannot be written. */
-  readonly closed?: string
+  /** Why the panel cannot be written: its plain words for the person, and whether a newer version holds every value. */
+  readonly closed?: PanelClosed
 }
 
 const labelOf = (error: unknown) => (Predicate.hasProperty(error, '_tag') && Predicate.isString(error._tag) ? error._tag : 'Error')

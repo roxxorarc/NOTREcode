@@ -15,6 +15,7 @@ import renderCardIsland, {
   RenderCardEvents,
   RenderCardMessage,
   RenderCardNoDeps,
+  ScrollToNewest,
   TakePrepared,
   TellAgent,
 } from '../src/ui/render-card.ts'
@@ -31,6 +32,9 @@ const inlineFrame = (html: string) => SandboxedPage.drawn({ label: 'plan.html', 
 const fullFrame = (html: string) => SandboxedPage.drawn({ label: 'plan.html', html })
 
 const page = (source: string) => RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false } })
+
+/** Every node under `node`, in the order the view draws them: what a card draws before what. */
+const flatten = (node: Locator.Node): ReadonlyArray<Locator.Node> => [node, ...(node.children ?? []).flatMap(flatten)]
 const diagram = RenderCardMessage.Loaded({ card: { kind: 'mermaid', title: 'Diagram', source: 'graph TD; A-->B', truncated: false } })
 
 describe('the page and diagram card on Effect UI', () => {
@@ -150,7 +154,7 @@ describe('the page and diagram card on Effect UI', () => {
         .expectMount(SandboxedPage.drawn({ ...shown, fit: { min: 48, max: 360 } }))
         .expect(notice)
         .toBeAbsent()
-      s.subscription('notice', RenderCardMessage.Noticed({ notice: 'Changes here are not saved.' }))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'closed', text: 'Changes here are not saved.' } }))
         .expect(notice)
         .toHaveText('Changes here are not saved.')
         .expect(notice)
@@ -176,7 +180,7 @@ describe('the page and diagram card on Effect UI', () => {
       s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } })).expectMount(
         SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }),
       )
-      s.subscription('notice', RenderCardMessage.Noticed({ notice: readOnly }))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'read-only', text: readOnly } }))
         .expect(ask)
         .toBeAbsent()
       s.subscription('look-only', RenderCardMessage.LookOnly({ lookOnly: true }))
@@ -299,7 +303,7 @@ describe('the page and diagram card on Effect UI', () => {
         .expectMount(SandboxedPage.drawn({ ...shown, fit: { min: 48, max: 360 } }))
         .expect(button)
         .toBeAbsent()
-      s.subscription('notice', RenderCardMessage.Noticed({ notice: forOwner }))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'off', text: forOwner } }))
         .expect(Locator.attr('data-artifact-notice'))
         .toHaveText('The plugin that saves them is off. Enable it with notre plugins enable shared-panels.')
         .expect(Locator.inside(Locator.attr('data-artifact-notice'), Locator.tag('code')))
@@ -310,9 +314,42 @@ describe('the page and diagram card on Effect UI', () => {
         .expectMount(SandboxedPage.drawn(shown))
         .expect(Locator.inside(Locator.attr('data-artifact-fullscreen'), button))
         .toHaveText('Enable shared-panels')
-      s.subscription('notice', RenderCardMessage.Noticed({ notice: 'Not saved now. Ask its owner to enable the plugin `shared-panels`.' }))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'off', text: 'Not saved now. Ask its owner to enable the plugin `shared-panels`.' } }))
         .expect(button)
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('an older copy of a page says so above the frame, in its own words, with one press to the newest version', () =>
+    Effect.gen(function* () {
+      const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
+      const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
+      const older = 'Older version. The newest version is below and has every value from this page.'
+      const notice = Locator.attr('data-artifact-notice')
+      const line = Locator.inside(notice, Locator.attr('role', 'status'))
+      const go = Locator.attr('data-artifact-go-newest')
+      const s = yield* HtmlScene.make(RenderCardNoDeps, {})
+      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } }))
+        .expectMount(SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }))
+      s.subscription('panel', RenderCardMessage.Paged({ page: 'trip' }))
+      s.subscription('notice', RenderCardMessage.Noticed({ notice: { kind: 'superseded', text: older } }))
+        .expect(line)
+        .toHaveText(older)
+        .expect(go)
+        .toHaveText('Go to newest version')
+      // Nothing was lost, so the card never says that what was set here is not saved.
+      assert.notInclude(Locator.textOf(s.get(line)), 'not saved')
+      // Above the page, never under it: the frame keeps every value it shows and takes no press.
+      const drawn = flatten(s.get(Locator.attr('data-artifact-card', 'html')))
+      const at = (test: (node: Locator.Node) => boolean) => drawn.findIndex(test)
+      assert.isTrue(at(node => node.attrs?.['data-artifact-notice'] !== undefined) < at(node => node.tag === 'iframe'), 'the notice comes first')
+      s.expect(Locator.tag('iframe')).toHaveAttribute('inert', '')
+      // What the press finds the newest card by: the page's name, and the mark that says this one is not it.
+      s.expect(Locator.attr('data-artifact-card', 'html')).toHaveAttribute('data-artifact-page', 'trip')
+      s.expect(Locator.attr('data-artifact-card', 'html')).toHaveAttribute('data-artifact-older', '')
+      s.expectMount(SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }))
+      s.click(go).resolve(ScrollToNewest, RenderCardMessage.WentToNewest())
+      assert.strictEqual(Locator.textOf(s.get(line)), older)
     }),
   )
 
@@ -326,6 +363,7 @@ describe('the page and diagram card on Effect UI', () => {
         fullScreen: false,
         registry: 0,
         notice: null,
+        page: '',
         lookOnly: false,
         given: false,
         asked: 'no',

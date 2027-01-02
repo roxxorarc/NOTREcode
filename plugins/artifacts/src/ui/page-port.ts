@@ -1,16 +1,18 @@
 import { followStopEvent } from '@notrecode/web-plugin/page-focus'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageActed, PageCompose, PageError, type PageFollowPlace, PagePlace, type PageStatePort } from '@notrecode/web-plugin/sandboxed-page'
-import { followedIn, type Looking, openSharedPanel } from '@notrecode/web-plugin/shared-panel'
+import { followedIn, type Looking, openSharedPanel, type PanelNotice } from '@notrecode/web-plugin/shared-panel'
 import { openStatePort } from '@notrecode/web-plugin/state-port'
 import { artifactsPageErrorsGet, artifactsPageErrorsReport, type PageErrors } from '../contracts.ts'
-import { type Cause, Effect, Fiber, Match, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+import { type Cause, Effect, Equal, Fiber, Match, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 
 /** What connects `notre.state` in the frames of one page to the shared panel that keeps its values. */
 interface PagePort {
   readonly port: PageStatePort
-  /** The one line to show under the page, null while there is nothing to tell. */
-  readonly notice: Stream.Stream<string | null>
+  /** The one thing to tell about the page, null while there is nothing to tell. */
+  readonly notice: Stream.Stream<PanelNotice | null>
+  /** The page's name, which is the panel that keeps its values: what the card of a newer version of it is found by. */
+  readonly panel: Stream.Stream<string | null>
   /** The person may only look at this page's thread, so the notice under it offers Ask to edit. */
   readonly lookOnly: Stream.Stream<boolean>
   /** Whether the notice holds values of the person that gave way: then it offers Use mine and Dismiss. */
@@ -33,8 +35,11 @@ type Extra =
   | { readonly _tag: 'Placed'; readonly place: PagePlace }
   | { readonly _tag: 'Acted' }
 
-const withoutScripts = 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.'
-const notKept = 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.'
+const withoutScripts: PanelNotice = { kind: 'failed', text: 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.' }
+const notKept: PanelNotice = {
+  kind: 'not-kept',
+  text: 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.',
+}
 
 const decodeError = Schema.decodeUnknownOption(PageError)
 const decodeCompose = Schema.decodeUnknownOption(PageCompose)
@@ -141,10 +146,11 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
     notice: panel.notice.pipe(
       Stream.zipLatestWith(state.scriptsRun, (notice, run) => {
         if (!run) return withoutScripts
-        return notice?.kind === 'not-kept' ? notKept : (notice?.text ?? null)
+        return notice?.kind === 'not-kept' ? notKept : notice
       }),
-      Stream.changesWith((one, two) => one === two),
+      Stream.changesWith((one, two) => Equal.equals(one, two)),
     ),
+    panel: panel.panel,
     lookOnly: panel.notice.pipe(
       Stream.map(notice => notice?.kind === 'read-only'),
       Stream.changes,

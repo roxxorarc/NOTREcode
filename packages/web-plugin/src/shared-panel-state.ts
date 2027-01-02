@@ -1,6 +1,12 @@
 /* oxlint-disable antislop/no-export-bag -- one state machine: `shared-panel.ts` runs these steps and is their only user, and a namespace class would only add a level between them. */
-import type { SharedPanelEntry, SharedPanelFailure, SharedPanelRefused, SharedPanelsWatchElement } from '@notrecode/runtime-contracts/shared-panel-feed'
-import { Equal, Predicate, type Schema } from 'effect'
+import type {
+  PanelClosed,
+  SharedPanelEntry,
+  SharedPanelFailure,
+  SharedPanelRefused,
+  SharedPanelsWatchElement,
+} from '@notrecode/runtime-contracts/shared-panel-feed'
+import { Equal, Predicate, Schema } from 'effect'
 import { isNotExposed } from './client.ts'
 import { type ClientError, describeError } from './errors.ts'
 import { passingDenials } from './passing-denials.ts'
@@ -46,7 +52,7 @@ export interface PanelState {
   readonly panel: string | null | undefined
   /** The start of this person's own keys (`person/<id>/`), null when the kind keeps none per person (`sharedPanels.watch`). */
   readonly you: string | null
-  readonly closed: string | null
+  readonly closed: PanelClosed | null
   /** Shown here and never sent. */
   readonly local: Changes
   readonly sending: Call | undefined
@@ -97,10 +103,15 @@ export type PanelError = SharedPanelRefused | SharedPanelFailure | ClientError
 /** The person's own values that gave way, by key; `undefined` is a removal. Each is what the change was made as. */
 type GaveWay = ReadonlyMap<string, Schema.Json | undefined>
 
-export interface PanelNotice {
-  readonly kind: 'off' | 'closed' | 'not-kept' | 'read-only' | 'failed' | 'offline' | 'gave-way'
-  readonly text: string
-}
+/**
+ * The one thing to tell the person: which case it is, and its words. `superseded`: a newer version of the same panel is
+ * shown below and holds every value, so the words say where the values are and never that what was set here was not saved.
+ */
+export const PanelNotice = Schema.Struct({
+  kind: Schema.Literals(['off', 'closed', 'superseded', 'not-kept', 'read-only', 'failed', 'offline', 'gave-way']),
+  text: Schema.String,
+})
+export type PanelNotice = typeof PanelNotice.Type
 
 /** The most changes the server takes in one call. */
 const callSize = 500
@@ -456,7 +467,8 @@ export const refused = (state: PanelState, call: Call, error: PanelError): Panel
   }
   if (isDenied(error)) return rights(lost(state, call), false)
   if (error._tag === 'SharedPanelRefused') {
-    if (error.reason === 'closed') return settle({ ...lost(state, call), closed: error.message })
+    // The refusal repeats the words the feed sends for a closed panel, so what it already said of a newer version stays.
+    if (error.reason === 'closed') return settle({ ...lost(state, call), closed: state.closed ?? { text: error.message, superseded: false } })
     if (error.reason === 'unknown-panel') return settle({ ...lost(state, call), panel: null })
     if (error.reason === 'late') {
       // A later call of this client was stored already. Sending an older change again alone would store it over that.
@@ -518,7 +530,10 @@ export const ballotOf = (state: PanelState): string | null => (state.personal ==
 /** The one thing to tell the person, the first that is true. */
 export const noticeOf = (state: PanelState): PanelNotice | null => {
   if (state.off !== undefined) return { kind: 'off', text: state.off }
-  if (Predicate.isNotNull(state.closed)) return { kind: 'closed', text: `${sentence(state.closed)} Changes here are not saved.` }
+  if (Predicate.isNotNull(state.closed))
+    return state.closed.superseded
+      ? { kind: 'superseded', text: sentence(state.closed.text) }
+      : { kind: 'closed', text: `${sentence(state.closed.text)} Changes here are not saved.` }
   if (state.panel === null) {
     return { kind: 'not-kept', text: 'Changes here are not saved: this thread does not know this panel. Open the thread again.' }
   }

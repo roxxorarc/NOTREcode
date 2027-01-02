@@ -9,6 +9,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform, temporaryDatabase, withDatabaseFile } from '@notrecode/storage-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import {
+  type PanelClosed,
   type PanelPlace,
   SharedPanelFailure,
   SharedPanelRefused,
@@ -813,7 +814,7 @@ describe('who owns a kind', () => {
 
   it.effect('a closed panel refuses with the owner’s words, and after a refresh an open watch follows to the other panel', () =>
     Effect.gen(function* () {
-      let answer: { readonly panel: string; readonly closed?: string } | undefined
+      let answer: { readonly panel: string; readonly closed?: PanelClosed } | undefined
       const kernel = yield* start([owner({ resolve: () => Effect.sync(() => answer) })])
       const refresh = SharedPanels.refresh({ thread: 't1', kind: 'board' }).pipe(Effect.provideService(Kernel, kernel), withInvocation(alice))
       const write = (count: number): Write => ({ client: 'laptop', count, changes: [{ key: 'done', value: count }] })
@@ -829,9 +830,15 @@ describe('who owns a kind', () => {
       const entry = { key: 'done', value: 1, revision: 1 }
       assert.deepStrictEqual(yield* watcher.next, { ...empty, panel: 'first', all: false, entries: [entry], upTo: 1 })
 
-      answer = { panel: 'first', closed: 'This board is finished' }
+      answer = { panel: 'first', closed: { text: 'This board is finished', superseded: false } }
       yield* refresh
-      assert.deepStrictEqual(yield* watcher.next, { ...empty, panel: 'first', closed: 'This board is finished', all: false, upTo: 1 })
+      assert.deepStrictEqual(yield* watcher.next, {
+        ...empty,
+        panel: 'first',
+        closed: { text: 'This board is finished', superseded: false },
+        all: false,
+        upTo: 1,
+      })
       const refused = yield* refusal(kernel, write(2))
       assert.strictEqual(refused.reason, 'closed')
       assert.include(refused.message, 'This board is finished')
@@ -926,7 +933,9 @@ describe('the first values of a panel', () => {
 
   it.effect('are stored into a panel its owner keeps closed while it copies', () =>
     Effect.gen(function* () {
-      const kernel = yield* start([owner({ resolve: ({ id }) => Effect.succeed({ panel: id, closed: 'This board is being copied.' }) })])
+      const kernel = yield* start([
+        owner({ resolve: ({ id }) => Effect.succeed({ panel: id, closed: { text: 'This board is being copied.', superseded: false } }) }),
+      ])
       assert.isTrue((yield* seed(kernel, [{ key: 'a', value: 1 }])).seeded)
       const closed = yield* refusal(kernel, { client: 'laptop', count: 1, changes: [{ key: 'a', value: 2 }] })
       assert.strictEqual(closed.reason, 'closed')

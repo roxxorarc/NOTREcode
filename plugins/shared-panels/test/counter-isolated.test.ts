@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
+import type { PanelClosed } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { sharedPanelsCheck, sharedPanelsKinds } from '@notrecode/runtime-contracts/shared-panels'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
@@ -69,7 +70,7 @@ describe('a counter installed from its own folder', () => {
           const badOf = (
             result:
               | { readonly _tag: 'Unknown' }
-              | { readonly _tag: 'Panel'; readonly panel: string; readonly closed: string | null; readonly bad: ReadonlyArray<string> },
+              | { readonly _tag: 'Panel'; readonly panel: string; readonly closed: PanelClosed | null; readonly bad: ReadonlyArray<string> },
           ) => (result._tag === 'Panel' ? result.bad : assert.fail('the kind has an owner'))
           assert.deepStrictEqual(badOf(yield* check(3)), [])
           assert.deepStrictEqual(badOf(yield* check('three')), ['count'])
