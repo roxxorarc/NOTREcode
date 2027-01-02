@@ -9,11 +9,12 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/storage-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { sharedPanelsSet } from '@notrecode/runtime-contracts/shared-panel-feed'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { sharedPanelsPlugin } from '@notrecode/shared-panels'
 import { sharedPanelsGet } from '@notrecode/shared-panels/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CardKey } from '../src/card-key.ts'
 import { notreuiCardOpen, replyPartKind } from '../src/contracts.ts'
@@ -83,6 +84,9 @@ const setOn = (kernel: KernelShape, thread: string, card: string, changes: Reado
   return kernel.invoke(sharedPanelsSet, { thread, kind: 'notreui-card', id: card, changes, write: { client: 'page', count } }).pipe(withInvocation(alice))
 }
 const refusedOn = (...input: Parameters<typeof setOn>) => Effect.flip(setOn(...input))
+
+/** The clock a change was made at, as the row of that change writes it: the test clock's now, read the way a row reads it. */
+const clockNow = Effect.map(Clock.currentTimeMillis, at => TextKit.clock({ at, now: at }))
 
 describe('a card in its shared panel', () => {
   it.effect('a reply answers its card and, in once mode, locks it; the person`s own message closes every card still open', () =>
@@ -169,10 +173,11 @@ describe('the line a person reads about a card', () => {
       yield* setOn(kernel, thread, lunch, [{ key: 'var/vegan', value: true }])
 
       const notices = yield* heard(kernel, thread)
+      const made = yield* clockNow
       assert.deepStrictEqual(
         notices.map(each => each.summary),
-        ['somebody changed vegan · revision 1', 'somebody answered Book · revision 2'],
-        'the newest change first, each in the words of its own card',
+        [`1 change\nsomebody changed vegan · ${made}`, `1 change\nsomebody answered Book · ${made}`],
+        'the newest change first, each in the words of its own card, one row per change with when it was made',
       )
       // The agent still reads which keys changed, so it can read their values; the label itself stays off its page.
       const text = notices[1]?.text ?? ''

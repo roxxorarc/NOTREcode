@@ -21,8 +21,9 @@ export const ContextInjection = Schema.Struct({
   key: Schema.String,
   text: Schema.String,
   /**
-   * The same change as one line a person reads, in the contributing plugin's own words, "Sam changed jackets, torch and
-   * towels · revision 3". Only a view draws it; the agent reads `text`.
+   * The same changes as the lines a person reads, in the contributing plugin's own words: a heading that counts them
+   * ("2 changes since 9:30") and then a row per change with who made it and when ("Sam ticked jacket · 9:12"), one per
+   * line. Only a view draws them; the agent reads `text`.
    */
   summary: Schema.optionalKey(Schema.String),
   source: Schema.String,

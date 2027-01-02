@@ -13,8 +13,8 @@ import { ContextReminder } from '../context-reminder.ts'
  * drawn from its `agent-loop.context-injection` part (`timeline.part:agent-loop.context-injection`) in place of its
  * `<system-reminder>` text, as one quiet closed row, "Context updated · skill release-notes", the way DSH and Claude Code
  * keep system reminders out of the conversation. Open, each entry in a person's words; an entry that came with a summary
- * of its own ("Sam changed jackets, torch and towels · revision 3") keeps the agent's text behind a closed fold, and a row
- * that says that summary in its header opens on the fold alone.
+ * of its own ("2 changes since 9:30", then "Sam ticked jacket · 9:12") keeps the agent's text behind a closed fold, and a
+ * row that says that heading in its header opens on the changes under it.
  *
  * Everything it draws travels with the slot (`IslandParams`: the part's `data`): it reads nothing.
  */
@@ -104,6 +104,8 @@ const styles = {
     borderLeftColor: 'border',
   }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  /** One change under the heading of a summary: who did what, and when, one line each. */
+  row: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
   raw: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   text: css.class({
     maxHeight: '320px',
@@ -129,9 +131,18 @@ export const ContextRowNoDeps = Def.make({
     Toggled: $ => $.evolve({ open: !$.model.open }),
   },
   view: (h, model) => {
-    const labels = [...new Set(model.entries.map(entry => entry.label))].join(', ')
-    // A row of one entry already says that entry's summary in its header, so the body is the fold alone: never twice.
+    // A summary is a heading and then a line per change; the closed row and the row of several keep the heading alone.
+    const headOf = (label: string) => label.split('\n')[0] ?? label
+    const labels = [...new Set(model.entries.map(entry => headOf(entry.label)))].join(', ')
+    // A row of one entry already says that entry's heading in its header, so the body gives the changes alone: never twice.
     const alone = model.entries.length === 1
+    /** The lines of one entry: its heading, then one row per change. */
+    const linesOf = (entry: typeof Entry.Type, index: number) => {
+      const lines = entry.label.split('\n')
+      return (alone && entry.folded === true ? lines.slice(1) : lines).map((line, at) =>
+        h.p.key(`line:${index}:${at}`).class(at === 0 ? styles.label : styles.row).children(line),
+      )
+    }
     return h.div.attr('data-context-updated', String(model.entries.length)).children(
       h.button
         .attr('type', 'button')
@@ -155,7 +166,7 @@ export const ContextRowNoDeps = Def.make({
             .attr('data-part', 'context-updated-body')
             .children(
               ...model.entries.flatMap((entry, index) => [
-                ...(alone && entry.folded === true ? [] : [h.p.key(`label:${index}`).class(styles.label).children(entry.label)]),
+                ...linesOf(entry, index),
                 entry.folded === true
                   ? h.details
                       .key(`text:${index}`)

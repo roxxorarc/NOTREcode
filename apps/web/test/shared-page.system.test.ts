@@ -446,11 +446,11 @@ describe('web: a page that keeps what people set on it, in two browsers', () => 
             yield* inBothSchemes(page, viewport, 'changed', changed)
           }
 
-          // The agent's next step heard what the people changed on the page it wrote: one quiet row that reads as one line
-          // in their words, the reminder the agent read shut behind its own fold. Both people read it on their own screen,
-          // and nobody had to ask the agent anything.
+          // The agent's next step heard what the people changed on the page it wrote: one quiet row whose heading counts
+          // the changes and whose open body gives one row per change, in their words, the reminder the agent read shut
+          // behind its own fold. Both people read it on their own screen, and nobody had to ask the agent anything.
           for (const { page, viewport } of people) {
-            const row = page.locator('[data-part="context-updated"]', { hasText: /changed .+ · revision \d+/u }).last()
+            const row = page.locator('[data-part="context-updated"]', { hasText: /\d+ changes?\b/u }).last()
             yield* waitStep({ page, step: `${viewport.name}: the agent's notice is drawn`, locator: row, timeout: 30_000 })
             yield* Effect.promise(() => row.scrollIntoViewIfNeeded())
             yield* Effect.promise(() => row.click())

@@ -12,10 +12,16 @@ const ContextDelta = Schema.Struct({
 })
 type ContextDelta = typeof ContextDelta.Type
 
+/**
+ * The first line of a summary: what a one-line row and the terminal say of it. A plugin writes one line per change
+ * under a heading (shared panels), so a line that has room for one keeps the heading and the rest waits in the page.
+ */
+const headOf = (summary: string) => summary.split('\n')[0] ?? summary
+
 /** One entry in a person's words: what changed, without the plugin's bookkeeping. */
 const labelOf = (entry: { readonly kind: string; readonly key: string; readonly summary?: string | undefined }): string => {
-  // A plugin that wrote the one line a person reads has it drawn in its own words; its agent text waits behind a fold.
-  if (entry.summary !== undefined) return entry.summary
+  // A plugin that wrote the lines a person reads has them drawn in its own words; its agent text waits behind a fold.
+  if (entry.summary !== undefined) return headOf(entry.summary)
   if (entry.kind === 'skill-loaded') return `skill ${entry.key}`
   if (entry.kind === 'child-settled') return `subagent ${entry.key}`
   if (entry.kind === 'file-changed' || entry.kind === 'mention') return entry.key
