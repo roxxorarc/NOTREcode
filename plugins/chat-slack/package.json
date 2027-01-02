@@ -14,6 +14,7 @@
   "dependencies": {
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-relay": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

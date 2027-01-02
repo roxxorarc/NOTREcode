@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -12,7 +13,7 @@ export const doctorBuiltin = {
   enabledByDefault: true,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['observability'] as const,
+    tags: ['observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     capabilities: { operations: ['installation.doctor'], permissions: ['fs', 'process'] as const },
   },

@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect, Schema } from 'effect'
 
 const DiskConfig = Schema.Struct({
@@ -56,7 +57,7 @@ export const diskBuiltin = {
   enabledByDefault: true,
   config: DiskConfig,
   manifest: {
-    tags: ['ui', 'integrations'] as const,
+    tags: ['ui', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Disk',
     capabilities: {

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const DiagramsOptions = Schema.Struct({})
@@ -11,7 +12,7 @@ export const diagramsBuiltin = {
   description: 'Mermaid fences in answers and notes drawn as diagrams, in a sandboxed frame.',
   enabledByDefault: true,
   config: DiagramsOptions,
-  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Diagrams' },
+  manifest: { tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>, area: 'general' as const, name: 'Diagrams' },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async () => {
     const { diagramsPlugin } = await import('./index.ts')

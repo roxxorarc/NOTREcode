@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const InstructionsConfig = Schema.Struct({
@@ -25,7 +26,7 @@ export const instructionsBuiltin = {
   // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
   startsOnServer: 'with-project' as const,
   config: InstructionsConfig,
-  manifest: { area: 'general' as const, tags: ['agents'] as const },
+  manifest: { area: 'general' as const, tags: ['agents'] as const satisfies ReadonlyArray<PluginTag> },
   load: async (config: typeof InstructionsConfig.Type) => {
     const { instructionsPlugin } = await import('./index.ts')
     const base = { nativeRules: config.nativeRules ?? true, environment: config.environment ?? false }

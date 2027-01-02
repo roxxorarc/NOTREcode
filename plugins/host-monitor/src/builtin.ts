@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect, Schema } from 'effect'
 
 const HostMonitorConfig = Schema.Struct({
@@ -38,7 +39,7 @@ export const hostMonitorBuiltin = {
   config: HostMonitorConfig,
   pageSettings: ['statusMeters'],
   manifest: {
-    tags: ['ui', 'integrations'] as const,
+    tags: ['ui', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Machine monitor',
     capabilities: {

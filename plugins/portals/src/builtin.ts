@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 import { PortalsOptions } from './settings.ts'
@@ -21,7 +22,7 @@ export const portalsBuiltin = {
   enabledByDefault: false,
   config: PortalsOptions,
   manifest: {
-    tags: ['collaboration', 'remote'] as const,
+    tags: ['collaboration', 'remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Portals',
     requires: { plugins: ['threads'] },

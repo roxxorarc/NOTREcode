@@ -1,5 +1,6 @@
 import { AiAccountsOptions } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `ai-accounts` built-in entry, as data: several accounts per provider through the official CLIs. Off by default
  * (`notre setup` and the commands that route turns enable it); its onboarding step adopts the CLI logins already on
@@ -20,7 +21,7 @@ export const aiAccountsBuiltin = {
   },
   manifest: {
     area: 'models' as const,
-    tags: ['agents', 'security'] as const,
+    tags: ['agents', 'security'] as const satisfies ReadonlyArray<PluginTag>,
     name: 'AI accounts',
     capabilities: { operations: ['accounts.*', 'harness.*', 'releases.*'], permissions: ['fs' as const, 'process' as const] },
     onboarding: [

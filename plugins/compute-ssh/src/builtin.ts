@@ -1,5 +1,6 @@
 import { SshComputeOptions } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `compute-ssh` built-in entry, as data: provider `ssh`, fleet workers started on hosts you reach over ssh. */
 export const computeSshBuiltin = {
   id: 'compute-ssh',
@@ -9,7 +10,7 @@ export const computeSshBuiltin = {
   profiles: ['server'] as const,
   config: SshComputeOptions,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'SSH compute',
     requires: { plugins: ['compute'] },

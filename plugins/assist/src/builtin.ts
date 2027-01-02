@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -9,7 +10,12 @@ export const assistBuiltin = {
   description: 'Lets an agent see the open help sessions, where this installation helps another machine.',
   enabledByDefault: true,
   config: Schema.Struct({}),
-  manifest: { tags: ['collaboration'] as const, area: 'general' as const, name: 'Help sessions', capabilities: { operations: ['assist.list'] } },
+  manifest: {
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'Help sessions',
+    capabilities: { operations: ['assist.list'] },
+  },
   load: async () => {
     const { assistListPlugin } = await import('./list-plugin.ts')
     return [assistListPlugin()]

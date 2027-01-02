@@ -1,5 +1,6 @@
 import { TuiMcpOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The terminal channel (`tui.pair`): a running `notre tui` pairs itself on its own authenticated connection and shows the
  * lease in its status line, so an agent can inspect and drive the terminal — the same shape WebMCP gives the browser. On
@@ -11,7 +12,7 @@ export const tuiMcpBuiltin = {
   enabledByDefault: true,
   config: TuiMcpOptions,
   manifest: {
-    tags: ['ui'] as const,
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Terminal channel',
     hosts: ['tui'] as const,

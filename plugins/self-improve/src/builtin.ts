@@ -1,5 +1,6 @@
 import { SelfImproveOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Self-improve (`improve.*`): collectors record friction (failed and slow calls, rejected approvals, retried runs,
  * human corrections) into the plugin's own SQLite tables; `improve.review` turns recurring signals into proposals.
@@ -14,7 +15,7 @@ export const selfImproveBuiltin = {
   enabledByDefault: true,
   config: SelfImproveOptions,
   manifest: {
-    tags: ['agents', 'experimental'] as const,
+    tags: ['agents', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Self-improve',
     capabilities: { operations: ['improve.*'] },

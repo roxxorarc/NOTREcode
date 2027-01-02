@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /** Device Cockpit keeps its own settings in its data folder, so the entry itself takes no options. */
@@ -17,7 +18,7 @@ export const deviceCockpitBuiltin = {
   config: DeviceCockpitConfig,
   manifest: {
     name: 'Device Cockpit',
-    tags: ['ui', 'agents', 'integrations'] as const,
+    tags: ['ui', 'agents', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     requires: { plugins: ['threads'] },
     capabilities: { operations: ['deviceCockpit.*', 'device.*'], permissions: ['fs', 'net', 'process'] as const },

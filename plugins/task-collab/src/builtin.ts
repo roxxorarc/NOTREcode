@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const TaskCollabConfig = Schema.Struct({
@@ -20,7 +21,7 @@ export const taskCollabBuiltin = {
   enabledByDefault: false,
   config: TaskCollabConfig,
   manifest: {
-    tags: ['collaboration', 'agents'] as const,
+    tags: ['collaboration', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Tasks',
     requires: { plugins: ['threads', 'runs', 'backlog'] },

@@ -1,6 +1,7 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect } from 'effect'
 import { UsageSettings } from './settings.ts'
 
@@ -25,7 +26,7 @@ export const usageBuiltin = {
   id: 'usage',
   description: 'Records token and cost usage and reports it.',
   enabledByDefault: true,
-  manifest: { tags: ['observability'] as const, area: 'data' as const },
+  manifest: { tags: ['observability'] as const satisfies ReadonlyArray<PluginTag>, area: 'data' as const },
   config: UsageSettings,
   // Root services the entry provides: the SQL store every usage.record and usage.report call reads and writes.
   provides: async () => (await import('./usage-store-sql.ts')).sqlUsageStore,

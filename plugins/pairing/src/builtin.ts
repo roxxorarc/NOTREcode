@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -10,7 +11,7 @@ export const pairingBuiltin = {
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['remote', 'security'] as const,
+    tags: ['remote', 'security'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     capabilities: { operations: ['pairing.*'] },
   },

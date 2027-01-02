@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Path } from 'effect'
@@ -19,7 +20,7 @@ export const artifactsBuiltin = {
   // Imported with the config Schema only; the plugin module loads when the entry is enabled.
   config: ArtifactsConfig,
   manifest: {
-    tags: ['storage'] as const,
+    tags: ['storage'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     name: 'Artifacts',
     requires: { plugins: ['threads'] },

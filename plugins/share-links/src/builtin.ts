@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { ShareLinksOptions } from './config.ts'
@@ -17,7 +18,7 @@ export const shareLinksBuiltin = {
   people: true as const,
   config: ShareLinksOptions,
   manifest: {
-    tags: ['collaboration', 'remote'] as const,
+    tags: ['collaboration', 'remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Share links',
     requires: { plugins: ['threads'] },

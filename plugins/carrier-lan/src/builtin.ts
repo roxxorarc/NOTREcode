@@ -1,5 +1,6 @@
 import { LanOptions } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** A direct TCP path on the local network for code pairing. Off by default: it opens a listener only when asked. */
 export const carrierLanBuiltin = {
   id: 'carrier-lan',
@@ -7,7 +8,7 @@ export const carrierLanBuiltin = {
   enabledByDefault: false,
   config: LanOptions,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'LAN carrier',
     capabilities: { operations: [], permissions: ['net'] as const },

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -10,7 +11,12 @@ export const docklayoutBuiltin = {
   description: 'Dockable panel layouts per device and named presets.',
   enabledByDefault: true,
   config: Schema.Struct({}),
-  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Docklayout', capabilities: { operations: ['docklayout.*'], permissions: [] } },
+  manifest: {
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'Docklayout',
+    capabilities: { operations: ['docklayout.*'], permissions: [] },
+  },
   load: async () => {
     const { layoutPlugin } = await import('./plugin.ts')
     return [layoutPlugin()]

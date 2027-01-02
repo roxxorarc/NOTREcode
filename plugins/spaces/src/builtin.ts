@@ -1,5 +1,6 @@
 import { SpacesOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Spaces (`spaces.*`): a titled tree of Markdown pages scoped to a thread, a project or the team, which people and agents
  * edit at the same time. Off by default (spaces plan §2.8, lead decision 2026-11-26): it adds fifteen operations to every
@@ -12,7 +13,7 @@ export const spacesBuiltin = {
   enabledByDefault: false,
   config: SpacesOptions,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Spaces',
     capabilities: { operations: ['spaces.*'] },

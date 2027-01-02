@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect } from 'effect'
 import { DropOptions } from './settings.ts'
 
@@ -17,7 +18,13 @@ export const dropBuiltin = {
   description: 'Send one text, file or sealed secret to a paired device or a participant in a thread.',
   enabledByDefault: false,
   config: DropOptions,
-  manifest: { tags: ['remote'] as const, area: 'general' as const, name: 'Drop', requires: { plugins: ['members'] }, capabilities: { operations: ['drop.*'] } },
+  manifest: {
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'Drop',
+    requires: { plugins: ['members'] },
+    capabilities: { operations: ['drop.*'] },
+  },
   // Read by the runtime whether or not the entry is enabled; the plugin module stays unloaded.
   notificationKinds: async () => (await import('./notification.ts')).dropNotificationKinds,
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.

@@ -1,5 +1,6 @@
 import { VisionConfig } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `vision` built-in entry, as data (see `@notrecode/drop/builtin`). The shipped `standard` profile turns it off.
  * Enabled, it spends nothing on its own, only when a blind agent or a person asks it to look at an image, and a model with
@@ -12,7 +13,7 @@ export const visionBuiltin = {
   enabledByDefault: true,
   config: VisionConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Vision for blind models',
     requires: { plugins: ['models', 'artifacts'] },

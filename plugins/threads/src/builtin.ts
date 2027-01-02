@@ -1,6 +1,7 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { entries as catalogRows } from './exposures.ts'
@@ -15,7 +16,7 @@ export const threadsBuiltin = {
   threadSettings: ['autoArchive'],
   pageSettings: ['edgeBands', 'listDisplay', 'listSort', 'newPageHeading', 'newPageTint', 'phoneHeader', 'projectTiles'],
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     capabilities: { operations: ['threads.*', 'messages.*', 'projects.*'] },
   },

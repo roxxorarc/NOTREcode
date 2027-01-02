@@ -1,5 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Contributions } from '@notrecode/runtime-contracts/contributions'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig, type RuntimeConfigShape } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 import { MembersOptions } from './config.ts'
@@ -34,7 +35,7 @@ export const membersBuiltin = {
   personStays: { enabled: 'another-person' } as const,
   config: MembersOptions,
   manifest: {
-    tags: ['collaboration', 'security'] as const,
+    tags: ['collaboration', 'security'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Members',
     requires: { plugins: ['threads'] },

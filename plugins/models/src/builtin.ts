@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { ModelsSettings, SerializedTurn } from './settings.ts'
 
@@ -28,7 +29,7 @@ export const modelsBuiltin = {
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
   config: ModelsEntryConfig,
-  manifest: { area: 'models' as const, tags: ['agents'] as const },
+  manifest: { area: 'models' as const, tags: ['agents'] as const satisfies ReadonlyArray<PluginTag> },
   load: async (config: ModelsEntryConfig) => {
     const { modelsEntryPlugins } = await import('./builtin-plugins.ts')
     return modelsEntryPlugins(config)

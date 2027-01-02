@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -12,7 +13,7 @@ export const prCockpitBuiltin = {
   config: Schema.Struct({}),
   manifest: {
     name: 'PR Cockpit',
-    tags: ['vcs', 'ui', 'integrations'] as const,
+    tags: ['vcs', 'ui', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     requires: { plugins: ['threads', 'workspace'] },
     capabilities: { operations: ['prCockpit.*'], permissions: ['process'] as const },

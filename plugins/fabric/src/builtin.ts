@@ -1,5 +1,6 @@
 import { FabricConfig } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `fabric` built-in entry, as data. Off by default: its tools would sit in every agent's tool list. */
 export const fabricBuiltin = {
   id: 'fabric',
@@ -8,7 +9,7 @@ export const fabricBuiltin = {
   enabledByDefault: false,
   config: FabricConfig,
   manifest: {
-    tags: ['integrations', 'experimental'] as const,
+    tags: ['integrations', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Fabric apps',
     requires: { plugins: ['web-tools', 'tools'] },

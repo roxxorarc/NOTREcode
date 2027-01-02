@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { DecideRules, DecisionGate, JevConfig } from './config.ts'
@@ -41,7 +42,7 @@ export const decideBuiltin = {
   enabledByDefault: true,
   config: DecideConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['models'] },
     capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'] as const, access: { net: true, secrets: ['JEV_API_KEY'] } },

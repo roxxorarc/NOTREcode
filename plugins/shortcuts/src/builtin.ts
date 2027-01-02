@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { KeyBindingList, type KeyBinding } from './contracts.ts'
 import { ShortcutsOptions } from './plugin-options.ts'
@@ -60,7 +61,12 @@ export const shortcutsBuiltin = {
   liveSettings: ['bindings'],
   homeSettings: ['bindings'],
   writeProblems,
-  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'Keyboard shortcuts', capabilities: { operations: ['shortcuts.*'] } },
+  manifest: {
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'Keyboard shortcuts',
+    capabilities: { operations: ['shortcuts.*'] },
+  },
   load: async () => {
     const { shortcutsPlugin } = await import('./plugin.ts')
     return [shortcutsPlugin()]

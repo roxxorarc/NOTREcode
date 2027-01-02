@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { SecretStoresOptions } from './settings.ts'
 
@@ -14,7 +15,7 @@ export const secretStoresBuiltin = {
   enabledByDefault: true,
   config: SecretStoresOptions,
   manifest: {
-    tags: ['security'] as const,
+    tags: ['security'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     name: 'Secret stores',
     capabilities: {

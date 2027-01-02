@@ -1,4 +1,5 @@
 import { densityNames } from '@notrecode/design/tokens'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { settingKindKey, settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { SearchPin } from '@notrecode/runtime-contracts/search-pin'
@@ -290,7 +291,7 @@ export const webBuiltin = {
   id: 'web',
   description: "Web UI settings shared by every browser of the installation (theme, folded tool calls, which region items show, the status bar's chips).",
   enabledByDefault: true,
-  manifest: { tags: ['ui'] as const, area: 'general' as const, hosts: ['web'] as const },
+  manifest: { tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>, area: 'general' as const, hosts: ['web'] as const },
   config: WebConfig,
   machineSettings: ['theme', 'regions', 'statusChips'],
   // Every one of these is a value the page draws: the page reads them with one `config.values`, not one `config.get`.

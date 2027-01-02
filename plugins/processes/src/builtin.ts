@@ -1,4 +1,5 @@
 import { LaunchPriority } from '@notrecode/host'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { SpawnLimits } from './limits.ts'
 
@@ -45,7 +46,7 @@ export const processesBuiltin = {
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
   config: ProcessesConfig,
-  manifest: { area: 'advanced' as const, tags: ['observability'] as const },
+  manifest: { area: 'advanced' as const, tags: ['observability'] as const satisfies ReadonlyArray<PluginTag> },
   // A served installation replaces an idle supervisor left by an older build once it serves.
   serves: [
     {

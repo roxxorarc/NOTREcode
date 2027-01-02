@@ -1,5 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigStore } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
@@ -16,7 +17,7 @@ export const runsBuiltin = {
   config: RunsConfig,
   liveSettings,
   threadOnlySettings: ['goesFirst'],
-  manifest: { tags: ['agents'] as const, area: 'models' as const },
+  manifest: { tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>, area: 'models' as const },
   // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
   load: async (config: Omit<RunsConfig, (typeof liveSettings)[number]>) => {
     const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }, { goesFirst }, { rightsOperations }, { rightsContributions }] = await Promise.all([

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import type { AdvisorOptions } from './plugin.ts'
@@ -52,7 +53,7 @@ export const advisorBuiltin = {
   enabledByDefault: false,
   config: AdvisorConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads'] },
     capabilities: { operations: ['advisor.*'] },

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -10,7 +11,7 @@ export const uiKitBuiltin = {
   description: 'The UI kit panel: every shared component in its variants and states, and every design token, searchable.',
   enabledByDefault: false,
   config: Schema.Struct({}),
-  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'UI kit', capabilities: { operations: ['kit.*'] } },
+  manifest: { tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>, area: 'general' as const, name: 'UI kit', capabilities: { operations: ['kit.*'] } },
   load: async () => {
     const { uiKitPlugin } = await import('./plugin.ts')
     return [uiKitPlugin()]

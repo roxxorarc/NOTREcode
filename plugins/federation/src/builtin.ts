@@ -1,5 +1,6 @@
 import { FederationSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `federation` built-in entry, as data. Off by default: on, it creates the installation's `did:key` on first boot and
  * the server profile mounts the peer-facing app under `/federation/`.
@@ -12,7 +13,7 @@ export const federationBuiltin = {
   // Who this installation is to its peers: kept in the installation, never in a person's profile.
   machineSettings: ['publicUrl', 'peerTimeoutMs', 'redaction'],
   manifest: {
-    tags: ['remote', 'security'] as const,
+    tags: ['remote', 'security'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Federation',
     requires: { plugins: ['threads'] },

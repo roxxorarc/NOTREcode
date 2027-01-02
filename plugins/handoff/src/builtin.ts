@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
@@ -26,7 +27,7 @@ export const handoffBuiltin = {
   enabledByDefault: true,
   config: HandoffConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads'] },
     capabilities: { operations: ['threads.handoff', 'handoff.*'] },

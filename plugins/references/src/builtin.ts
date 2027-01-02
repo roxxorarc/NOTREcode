@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Path } from 'effect'
 import { ReferencesOptions, operations } from './contracts.ts'
@@ -13,7 +14,7 @@ export const referencesBuiltin = {
   enabledByDefault: false,
   config: ReferencesOptions,
   manifest: {
-    tags: ['agents', 'vcs'] as const,
+    tags: ['agents', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'References',
     capabilities: { operations: ['references.*'], permissions: ['fs', 'process'] as const },

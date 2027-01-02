@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { LeftoversSettings } from './settings.ts'
@@ -16,7 +17,7 @@ export const leftoversBuiltin = {
   enabledByDefault: true,
   config: LeftoversSettings,
   manifest: {
-    tags: ['storage', 'observability'] as const,
+    tags: ['storage', 'observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     capabilities: {
       operations: [

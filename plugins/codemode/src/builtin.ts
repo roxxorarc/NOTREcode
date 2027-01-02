@@ -1,5 +1,6 @@
 import { CodemodeSettings } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `codemode` built-in entry, as data: code mode (`codemode.run`, `codemode.api`) and its tool modes for the agent loop.
  * On by default: Claude Code turns of Claude Opus 5.6 get one code tool unless `cliTurns` is `off`, which gives the list back; the own agent loop keeps
@@ -14,7 +15,7 @@ export const codemodeBuiltin = {
   threadSettings: ['toolMode', 'cliTurns'],
   manifest: {
     area: 'advanced' as const,
-    tags: ['agents', 'experimental'] as const,
+    tags: ['agents', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     requires: { plugins: ['models'] },
     capabilities: { operations: ['codemode.*'] },
   },

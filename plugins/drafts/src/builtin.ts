@@ -1,5 +1,6 @@
 import { DraftsOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Shared drafts (`drafts.*`): real-time co-editing of a prompt, plan or note with a CRDT (Yjs), one bounded update log
  * per draft. On by default (invite-collab lead decision, 2026-11-26): a thread's composer binds to one shared draft as
@@ -16,7 +17,12 @@ export const draftsBuiltin = {
   // Not a people built-in (M34): one person needs it alone, for a queued message moved to an idle thread
   // (agent-loop `transfer`) and for spaces' page bodies, so a solo installation keeps it on.
   config: DraftsOptions,
-  manifest: { tags: ['collaboration'] as const, area: 'general' as const, name: 'Drafts', capabilities: { operations: ['drafts.*'] } },
+  manifest: {
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'Drafts',
+    capabilities: { operations: ['drafts.*'] },
+  },
   // Imported lazily: a boot with drafts off never evaluates the plugin, and a boot that loads it never evaluates Yjs.
   load: async (config: DraftsOptions) => [(await import('./plugin.ts')).makeDraftsPlugin(config)],
 }

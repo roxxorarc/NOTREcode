@@ -1,6 +1,7 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { settingUnitKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 
@@ -44,7 +45,12 @@ export const decisionsBuiltin = {
   description: 'The calls a guard refused lately, and a sample of the ones it let through when asked.',
   enabledByDefault: true,
   // Settings names it apart from the judge's section (Decisions, the decide plugin): this one is the guard log.
-  manifest: { tags: ['observability', 'security'] as const, name: 'Decision log', area: 'data' as const, capabilities: { operations: ['decisions.recent'] } },
+  manifest: {
+    tags: ['observability', 'security'] as const satisfies ReadonlyArray<PluginTag>,
+    name: 'Decision log',
+    area: 'data' as const,
+    capabilities: { operations: ['decisions.recent'] },
+  },
   config: DecisionsConfig,
   // Root services the entry provides: the SQL-backed ring, also the kernel's DecisionLog, so `decisions.recent` sees verdicts.
   provides: async () => (await import('./decisions-sql.ts')).sqlDecisionRing(),

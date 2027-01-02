@@ -1,5 +1,6 @@
 import { CodeIntelSettings } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `code-intel` built-in entry, as data: it reads the project's files, so a boot without a project leaves it off. */
 export const codeIntelBuiltin = {
   id: 'code-intel',
@@ -8,7 +9,12 @@ export const codeIntelBuiltin = {
   // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
   startsOnServer: 'with-project' as const,
   config: CodeIntelSettings,
-  manifest: { area: 'advanced' as const, tags: ['agents'] as const, requires: { plugins: ['tools'] }, capabilities: { operations: ['code.*'] } },
+  manifest: {
+    area: 'advanced' as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
+    requires: { plugins: ['tools'] },
+    capabilities: { operations: ['code.*'] },
+  },
   load: async (config: CodeIntelSettings) => {
     const { codeIntelEntryPlugin } = await import('./entry-plugin.ts')
     return [codeIntelEntryPlugin(config)]

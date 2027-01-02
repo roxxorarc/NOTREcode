@@ -1,5 +1,6 @@
 import { MemoryConfig, type MemoryOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `memory` built-in entry, as data. */
 export const memoryBuiltin = {
   id: 'memory',
@@ -8,7 +9,7 @@ export const memoryBuiltin = {
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
   config: MemoryConfig,
-  manifest: { area: 'data' as const, tags: ['agents', 'storage'] as const },
+  manifest: { area: 'data' as const, tags: ['agents', 'storage'] as const satisfies ReadonlyArray<PluginTag> },
   notificationKinds: async () => (await import('./notification.ts')).memoryNotificationKinds,
   load: async (config: MemoryOptions) => {
     const { memoryPlugin } = await import('./index.ts')

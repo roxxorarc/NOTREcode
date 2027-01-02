@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect } from 'effect'
 import { ApprovedCommandConfig } from './settings.ts'
 
@@ -15,7 +16,7 @@ export const approvedCommandBuiltin = {
   enabledByDefault: false,
   config: ApprovedCommandConfig,
   manifest: {
-    tags: ['remote', 'integrations'] as const,
+    tags: ['remote', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Approved command',
     capabilities: {

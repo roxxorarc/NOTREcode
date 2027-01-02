@@ -1,6 +1,7 @@
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Option } from 'effect'
 import { HealthSettings } from './settings.ts'
@@ -29,7 +30,7 @@ export const healthBuiltin = {
   description: 'Background failures that would otherwise only be logged, each with a next step; repeated ones notify the inbox.',
   enabledByDefault: true,
   config: HealthSettings,
-  manifest: { tags: ['observability'] as const, area: 'advanced' as const, capabilities: { operations: ['health.*'] } },
+  manifest: { tags: ['observability'] as const satisfies ReadonlyArray<PluginTag>, area: 'advanced' as const, capabilities: { operations: ['health.*'] } },
   notificationKinds: async () => (await import('./notification.ts')).healthNotificationKinds,
   // Imported lazily: a boot never evaluates the health plugin's module.
   load: async (config: HealthSettings) => {

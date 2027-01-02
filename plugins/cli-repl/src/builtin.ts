@@ -1,5 +1,6 @@
 import { CliReplOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `cli-repl` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: `notre`, `notre repl`, `-c` and `--resume` open it, and it adds no operation and no table. It drives turns
@@ -11,7 +12,7 @@ export const cliReplBuiltin = {
   enabledByDefault: true,
   config: CliReplOptions,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Terminal REPL',
     requires: { plugins: ['agent-loop', 'threads', 'runs', 'models', 'tools'] },

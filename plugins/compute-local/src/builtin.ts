@@ -1,5 +1,6 @@
 import { LocalComputeSettings } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `compute-local` built-in entry, as data: provider `local`, fleet workers as processes on this machine. */
 export const computeLocalBuiltin = {
   id: 'compute-local',
@@ -8,7 +9,7 @@ export const computeLocalBuiltin = {
   profiles: ['server'] as const,
   config: LocalComputeSettings,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Local compute',
     requires: { plugins: ['compute'] },

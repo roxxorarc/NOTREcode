@@ -1,4 +1,5 @@
 import { CompactWindowTrial, OutputCap } from '@notrecode/agent-runtime-contracts/runtime-options'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { LaunchPriority } from '@notrecode/host'
 import { Effect, Schema } from 'effect'
@@ -257,7 +258,7 @@ export const agentRuntimesBuiltin = {
   pageSettings: ['quotaResume'],
   manifest: {
     area: 'models' as const,
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     name: 'Agent runtimes',
     requires: { plugins: ['agent-loop', 'runs'] },
     capabilities: { permissions: ['process' as const] },

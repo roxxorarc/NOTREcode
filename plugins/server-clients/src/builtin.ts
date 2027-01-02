@@ -1,5 +1,6 @@
 import { ServerClientsOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `server-clients` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default: setup does no I/O and starts no fiber in a process that serves nothing; a serving process keeps one
@@ -11,7 +12,7 @@ export const serverClientsBuiltin = {
   enabledByDefault: true,
   config: ServerClientsOptions,
   manifest: {
-    tags: ['remote', 'observability'] as const,
+    tags: ['remote', 'observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Server clients',
     capabilities: { operations: ['server.*', 'clients.*'] },

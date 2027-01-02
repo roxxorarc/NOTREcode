@@ -1,5 +1,6 @@
 import { KeepAwakeSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `keep-awake` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Keeps a machine awake while notrecode works there: one OS assertion (caffeinate, systemd-inhibit, PowerShell), held
@@ -14,7 +15,7 @@ export const keepAwakeBuiltin = {
   enabledByDefault: true,
   config: KeepAwakeSettings,
   manifest: {
-    tags: ['integrations'] as const,
+    tags: ['integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     capabilities: { operations: ['keepAwake.status'], permissions: ['process'] as const },
   },

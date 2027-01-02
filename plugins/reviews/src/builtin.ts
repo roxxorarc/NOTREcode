@@ -1,5 +1,6 @@
 import { ReviewsSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Review gates and approval envelopes (`reviews.*`, `envelopes.*`). On by default because both cost nothing until used:
  * every gate is `off` unless config turns it on, and an envelope only exists once a human creates one. `mode` is also a
@@ -12,7 +13,7 @@ export const reviewsBuiltin = {
   config: ReviewsSettings,
   threadSettings: ['mode'],
   manifest: {
-    tags: ['agents', 'vcs'] as const,
+    tags: ['agents', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs'] },
     capabilities: { operations: ['reviews.*', 'envelopes.*'] },

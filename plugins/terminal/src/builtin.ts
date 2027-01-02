@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { TerminalAppId } from './terminal-app.ts'
 
@@ -19,7 +20,7 @@ export const terminalBuiltin = {
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
   config: TerminalSettings,
-  manifest: { area: 'general' as const, tags: ['ui'] as const, requires: { plugins: ['processes'] } },
+  manifest: { area: 'general' as const, tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>, requires: { plugins: ['processes'] } },
   load: async (config: typeof TerminalSettings.Type) => {
     const { terminalPlugin } = await import('./index.ts')
     return [terminalPlugin(config)]

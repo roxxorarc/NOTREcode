@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { loosensSandbox } from './sandbox-loosens.ts'
 import { SandboxOptions } from './sandbox-settings.ts'
@@ -65,7 +66,11 @@ export const toolsBuiltin = {
     ],
     because: 'while the call review (`tools.riskAdvice`) relies on it',
   },
-  manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },
+  manifest: {
+    area: 'general' as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
+    capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] },
+  },
   notificationKinds: async () => {
     const [{ shellNotificationKinds }, { personGateNotificationKinds }] = await Promise.all([
       import('./notification.ts'),

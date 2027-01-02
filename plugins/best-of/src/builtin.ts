@@ -1,5 +1,6 @@
 import { BestOfOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Best-of-N (`bestof.*`). Off by default: a batch spends N model turns and N workspaces on one task, so it loads once
  * the installation asks for it (`plugins.builtin.best-of.enabled: true`). It ranks the attempts it produced and never
@@ -11,7 +12,7 @@ export const bestOfBuiltin = {
   enabledByDefault: false,
   config: BestOfOptions,
   manifest: {
-    tags: ['agents', 'vcs'] as const,
+    tags: ['agents', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs', 'workspace'] },
     capabilities: { operations: ['bestof.*'] },

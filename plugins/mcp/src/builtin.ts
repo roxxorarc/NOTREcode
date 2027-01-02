@@ -1,6 +1,7 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect, type Types } from 'effect'
 import { entries as catalogRows } from './exposures.ts'
 import type { McpPluginOptions } from './plugin.ts'
@@ -34,7 +35,7 @@ export const mcpBuiltin = {
   config: McpConfig,
   personSettings: ['enabled', 'callerWrites'],
   manifest: {
-    tags: ['integrations', 'agents'] as const,
+    tags: ['integrations', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     hosts: ['mcp'] as const,
     capabilities: { operations: ['mcp.*', 'tools.*', 'events.*'] },

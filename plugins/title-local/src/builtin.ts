@@ -1,5 +1,6 @@
 import { TitleLocalConfig } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `title-local` built-in entry, as data (see `@notrecode/drop/builtin`). Off by default: it needs a model folder and
  * onnxruntime-node, which notrecode does not install; `notre plugins enable title-local` turns it on once both are there.
@@ -10,7 +11,7 @@ export const titleLocalBuiltin = {
   enabledByDefault: false,
   config: TitleLocalConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Local titles',
     requires: { plugins: ['threads', 'thread-titles'] },

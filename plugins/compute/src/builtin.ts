@@ -1,5 +1,6 @@
 import { ComputeSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `compute` built-in entry, as data. Off by default (it spends money or machine time) and hosted where the fleet
  * coordinator is, whose operations it calls. A provider adapter's entry requires it, so enabling one adapter enables it.
@@ -12,7 +13,7 @@ export const computeBuiltin = {
   exposes: ['compute.providers', 'compute.list', 'compute.get'],
   config: ComputeSettings,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Compute',
     requires: { plugins: ['fleet'] },

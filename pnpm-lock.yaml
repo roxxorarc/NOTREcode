@@ -4651,6 +4651,9 @@ importers:
       '@notrecode/chat-relay':
         specifier: workspace:*
         version: link:../../packages/chat-relay
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -4687,6 +4690,9 @@ importers:
       '@notrecode/chat-relay':
         specifier: workspace:*
         version: link:../../packages/chat-relay
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5519,6 +5525,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5575,6 +5584,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -9336,6 +9348,9 @@ importers:
       '@notrecode/pr-cockpit':
         specifier: workspace:*
         version: link:../pr-cockpit
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1

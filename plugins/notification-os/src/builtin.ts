@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { OsNotificationsSettings } from './settings.ts'
@@ -16,7 +17,7 @@ export const notificationOsBuiltin = {
   enabledByDefault: false,
   config: OsNotificationsSettings,
   manifest: {
-    tags: ['integrations'] as const,
+    tags: ['integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'OS notifications',
     requires: { plugins: ['inbox', 'threads', 'runs'] },

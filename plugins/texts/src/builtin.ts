@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { TextsOverrides } from './contracts.ts'
 
 /**
@@ -34,7 +35,7 @@ export const textsBuiltin = {
   // them (`home-settings.test.ts` pins the same rule for `shortcuts.bindings`).
   homeSettings: ['overrides'],
   manifest: {
-    tags: ['ui'] as const,
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     capabilities: { operations: ['texts.*'] },
   },

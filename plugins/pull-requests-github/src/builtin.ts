@@ -1,5 +1,6 @@
 import { PullRequestsGithubOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `pull-requests-github` built-in entry, as data. Off by default, like `workstream-github`: a person turns it on.
  * It reads pull requests only, so it needs the workspace plugin and no workstream. Its own switch is the only one that
@@ -11,7 +12,7 @@ export const pullRequestsGithubBuiltin = {
   enabledByDefault: false,
   config: PullRequestsGithubOptions,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'GitHub pull requests',
     requires: { plugins: ['workspace'] },

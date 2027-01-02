@@ -1,5 +1,6 @@
 import { SkillsSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `skills` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: nothing is read until a call.
@@ -10,7 +11,7 @@ export const skillsBuiltin = {
   enabledByDefault: true,
   config: SkillsSettings,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Skills',
     capabilities: { operations: ['skills.*'], permissions: ['fs'] as const },

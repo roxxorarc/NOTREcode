@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const ThreadNotifyConfig = Schema.Struct({
@@ -24,7 +25,7 @@ export const threadNotifyBuiltin = {
   enabledByDefault: true,
   config: ThreadNotifyConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs', 'agent-loop'] },
     capabilities: { operations: ['threads.subscribe', 'threads.unsubscribe'] },

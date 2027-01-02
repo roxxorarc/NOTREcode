@@ -1,5 +1,6 @@
 import { BrowserCdpSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `browser-cdp` built-in entry, as data: one more browser for the Browser panel, a Chrome that already runs. Off by
  * default, and only a person says which browser it is and whether its sign-ins are used.
@@ -15,7 +16,7 @@ export const browserCdpBuiltin = {
   personStays: { enabled: 'leaves-machine', endpoint: 'leaves-machine', profile: 'leaves-machine' } as const,
   manifest: {
     name: 'Browser over CDP',
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['agent-browser'] },
     capabilities: { operations: [], permissions: ['net'] as const },

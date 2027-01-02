@@ -1,5 +1,6 @@
 import { SessionsSettings } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `sessions` built-in entry, as data: the searchable archive of Claude Code, Codex, opencode, pi and DSH sessions plus
  * notrecode threads. Other tools' directories are read only once the user enables their source (the onboarding step).
@@ -11,7 +12,7 @@ export const sessionsBuiltin = {
   config: SessionsSettings,
   manifest: {
     area: 'data' as const,
-    tags: ['storage'] as const,
+    tags: ['storage'] as const satisfies ReadonlyArray<PluginTag>,
     name: 'Session archive',
     capabilities: { operations: ['sessions.*'], permissions: ['fs' as const] },
     onboarding: [

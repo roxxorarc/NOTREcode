@@ -1,4 +1,5 @@
 import { chatPlatforms } from '@notrecode/chat-bridge/contracts'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -12,7 +13,7 @@ export const chatDiscordBuiltin = {
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['collaboration', 'integrations'] as const,
+    tags: ['collaboration', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Discord',
   },

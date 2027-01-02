@@ -1,5 +1,6 @@
 import { WebToolsConfig } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Web search and fetch (`web.fetch`, `web.search`, `web.providers`). On by default: nothing touches the network until a
  * call, and search answers without a key through free indexes for web, papers, code and models.
@@ -11,7 +12,7 @@ export const webToolsBuiltin = {
   enabledByDefault: true,
   config: WebToolsConfig,
   manifest: {
-    tags: ['agents', 'integrations'] as const,
+    tags: ['agents', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Web search and fetch',
     capabilities: {

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { WatchtowerOptions, WeeklyOptions } from './options.ts'
 
@@ -21,7 +22,7 @@ export const watchtowerBuiltin = {
   // Every server surface turns it on (`ServerStarts`); the distribution ships it off.
   startsOnServer: 'always' as const,
   config: WatchtowerConfig,
-  manifest: { area: 'advanced' as const, tags: ['integrations'] as const },
+  manifest: { area: 'advanced' as const, tags: ['integrations'] as const satisfies ReadonlyArray<PluginTag> },
   load: async (config: WatchtowerConfig) => {
     const { watchtowerEntryPlugins } = await import('./builtin-plugins.ts')
     return watchtowerEntryPlugins(config)

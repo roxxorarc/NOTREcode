@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 
@@ -22,7 +23,7 @@ export const toolchainBuiltin = {
   enabledByDefault: true,
   config: ToolchainSettings,
   manifest: {
-    tags: ['observability'] as const,
+    tags: ['observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     capabilities: { operations: ['toolchain.*'], permissions: ['fs', 'process'] as const },
   },

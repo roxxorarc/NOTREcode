@@ -1,5 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 import { StarterScreens } from './screens.ts'
@@ -26,7 +27,11 @@ export const startersBuiltin = {
     'Three starter tasks for an empty thread, derived from its project: the README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.',
   enabledByDefault: true,
   config: StartersConfig,
-  manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, capabilities: { operations: ['starters.list'], permissions: ['fs'] as const } },
+  manifest: {
+    tags: ['ui', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    capabilities: { operations: ['starters.list'], permissions: ['fs'] as const },
+  },
   load: async (config: StartersConfig) => {
     const [{ startersPlugin }, { startersExposureEntries, startersPageOnlyEntries }] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
     const screens = config.screens ?? 'phone'

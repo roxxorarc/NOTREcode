@@ -1,5 +1,6 @@
 import { builtin, type BuiltinPlugin } from '@notrecode/runtime'
 import { sourceRawUrlPattern } from '@notrecode/runtime-contracts/build-stamp'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { AutoRestart, AutoRestartOn } from './auto-restart.ts'
 import { CatalogSource } from './contracts.ts'
@@ -86,7 +87,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     }),
   }),
   manifest: {
-    tags: ['ui'],
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'plugins',
     core: true,
     name: 'Plugin manager',

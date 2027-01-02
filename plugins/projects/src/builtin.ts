@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /** What `plugins.builtin.projects.config` holds: no setting yet. */
@@ -15,7 +16,7 @@ export const projectsBuiltin = {
   enabledByDefault: true,
   config: ProjectsConfig,
   manifest: {
-    tags: ['ui', 'vcs'] as const,
+    tags: ['ui', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Projects',
     capabilities: { operations: ['projects.summary'] },

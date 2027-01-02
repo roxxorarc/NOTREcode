@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { PluginControl, RuntimeConfig, TrustStore, type TrustStoreShape } from '@notrecode/runtime-contracts/services'
 import { Effect, Redacted, Schema } from 'effect'
@@ -22,7 +23,7 @@ export const triggersBuiltin = {
   enabledByDefault: true,
   config: TriggersConfig,
   manifest: {
-    tags: ['agents', 'integrations'] as const,
+    tags: ['agents', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs'] },
     capabilities: { operations: ['triggers.*', 'wake.*'], permissions: ['process', 'net'] as const },

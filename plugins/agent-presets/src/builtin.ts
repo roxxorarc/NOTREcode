@@ -1,5 +1,6 @@
 import { AgentPresetsOptions } from './plugin-options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Read in each call, so changing the default or hiding a preset loads no plugin again and nothing that runs notices
  * (`BuiltinPlugin.liveSettings`).
@@ -25,7 +26,12 @@ export const agentPresetsBuiltin = {
   },
   threadSettings: ['preset'],
   liveSettings,
-  manifest: { tags: ['agents'] as const, area: 'models' as const, name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
+  manifest: {
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'models' as const,
+    name: 'Agent presets',
+    capabilities: { operations: ['agentPresets.*'] },
+  },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.
   load: async (config: Omit<AgentPresetsOptions, (typeof liveSettings)[number]>) => {
     const { agentPresetsPlugin } = await import('./plugin.ts')

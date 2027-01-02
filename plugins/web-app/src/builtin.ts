@@ -1,6 +1,7 @@
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { WebAppMount } from '@notrecode/runtime-contracts/services'
 import { uiModule } from '@notrecode/runtime-contracts/ui'
 import { Effect, FileSystem, Option, Path, Ref } from 'effect'
@@ -22,7 +23,7 @@ export const webAppBuiltin = {
   enabledByDefault: true,
   config: WebAppOptions,
   manifest: {
-    tags: ['ui', 'remote'] as const,
+    tags: ['ui', 'remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Web app',
     hosts: ['web'] as const,

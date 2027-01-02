@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, type Schema } from 'effect'
 import { ExternalHooksSettings, operations } from './contracts.ts'
@@ -18,7 +19,7 @@ export const externalHooksBuiltin = {
   config: ExternalHooksSettings,
   personSettings: ['enabled', 'sources', 'hooks'],
   manifest: {
-    tags: ['integrations'] as const,
+    tags: ['integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'plugins' as const,
     name: 'External hooks',
     capabilities: { operations: ['hooks.*'], permissions: ['fs', 'process'] as const },

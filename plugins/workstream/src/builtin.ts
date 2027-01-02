@@ -1,5 +1,6 @@
 import { WorkstreamOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `workstream` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default (daily-driver report 2026-12-08, H2): it spends nothing until someone opens it. Its setup is one
@@ -14,7 +15,7 @@ export const workstreamBuiltin = {
   enabledByDefault: true,
   config: WorkstreamOptions,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Workstreams',
     capabilities: { operations: ['workstream.*', 'outsideSync.*'] },

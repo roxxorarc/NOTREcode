@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect } from 'effect'
 import { ProjectScriptsOptions } from './settings.ts'
 
@@ -14,7 +15,7 @@ export const projectScriptsBuiltin = {
   enabledByDefault: true,
   config: ProjectScriptsOptions,
   manifest: {
-    tags: ['ui', 'integrations'] as const,
+    tags: ['ui', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Project scripts',
     capabilities: { operations: ['projectScripts.list', 'projectScripts.run', 'projectScripts.stop'] },

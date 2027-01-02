@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -11,7 +12,7 @@ export const inspectBuiltin = {
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['ui', 'observability'] as const,
+    tags: ['ui', 'observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Inspect',
     capabilities: { operations: ['ui.provenance', 'ui.regions', 'inspect.*'] },

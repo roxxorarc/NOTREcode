@@ -1,5 +1,6 @@
 import { IrohOptions } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The iroh carrier of the relay's path ladder. Off by default: with `relays` unset it contacts n0's public iroh relays
  * for hole punching, a third party, and the relay path already works without it. When on, the relay listens on iroh
@@ -13,7 +14,7 @@ export const carrierIrohBuiltin = {
   enabledByDefault: false,
   config: IrohOptions,
   manifest: {
-    tags: ['remote', 'experimental'] as const,
+    tags: ['remote', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'iroh carrier',
     capabilities: { operations: [], permissions: ['net'] as const },

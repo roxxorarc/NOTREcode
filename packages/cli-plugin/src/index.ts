@@ -1,5 +1,6 @@
 import { Effect, Schema, type Scope } from 'effect'
 import type { Plugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure } from './errors.ts'
@@ -72,7 +73,7 @@ export const commandBuiltin = (id: string, description: string) => ({
   id,
   description,
   enabledByDefault: true,
-  manifest: { area: 'general' as const, tags: ['agents'] as const },
+  manifest: { area: 'general' as const, tags: ['agents'] as const satisfies ReadonlyArray<PluginTag> },
   config: Schema.Struct({}),
   plugins: (): ReadonlyArray<CliPlugin> => [{ id, version: '0.1.0', setup: Effect.succeed([]) }],
 })

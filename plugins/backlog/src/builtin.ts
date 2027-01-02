@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Schema } from 'effect'
 import { BacklogSettings } from './settings.ts'
@@ -18,7 +19,7 @@ export const backlogBuiltin = {
   enabledWhen: (config: Schema.Json) => hasSources(config),
   config: BacklogSettings,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Backlog',
     requires: { plugins: ['threads', 'runs'] },

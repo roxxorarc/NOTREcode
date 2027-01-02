@@ -1,5 +1,6 @@
 import { WhiteboardOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `whiteboard` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: its eight verbs join every agent's tool list once it is on.
@@ -10,7 +11,7 @@ export const whiteboardBuiltin = {
   enabledByDefault: false,
   config: WhiteboardOptions,
   manifest: {
-    tags: ['ui', 'collaboration'] as const,
+    tags: ['ui', 'collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Whiteboard',
     capabilities: { operations: ['whiteboard.*'] },

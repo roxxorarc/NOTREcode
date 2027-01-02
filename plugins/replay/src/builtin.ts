@@ -1,5 +1,6 @@
 import { ReplayOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `replay` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). On by
  * default: it contributes the `notre replay` commands only, and costs nothing until someone records or plays a session.
@@ -10,7 +11,7 @@ export const replayBuiltin = {
   enabledByDefault: true,
   config: ReplayOptions,
   manifest: {
-    tags: ['ui'] as const,
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Replay',
     requires: { plugins: ['threads', 'runs', 'agent-loop'] },

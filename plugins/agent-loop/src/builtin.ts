@@ -1,6 +1,7 @@
 import { AgentLoopSettings, agentsLoosen, discordReplyProfile, roleProfiles } from './settings-contracts.ts'
 import { ThreadSettings } from './thread-settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `agent-loop` built-in entry, as data. The role profiles and the Discord profile join the configured agents, each
  * unless a configured agent of its id replaces it; a role names the default agent's model (Use for new threads), shown as its own in the
@@ -20,7 +21,7 @@ export const agentLoopBuiltin = {
   personLoosens: { agents: agentsLoosen },
   manifest: {
     area: 'models' as const,
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     requires: { plugins: ['runs', 'threads', 'models'] },
     capabilities: { operations: ['agent.*', 'questions.*', 'turns.*', 'context.*'] },
   },

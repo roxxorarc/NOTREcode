@@ -4,6 +4,7 @@ import type { RoutedHub } from '@notrecode/chat-relay/routed-hub'
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Contributions } from '@notrecode/runtime-contracts/contributions'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import type { SyncSqlite } from '@notrecode/storage/sync-sqlite'
@@ -436,7 +437,7 @@ export const chatBridgeBuiltin = {
   // Read by the runtime whether or not the entry is enabled: a waiting chat guest reaches the owner's inbox.
   notificationKinds: async () => (await import('./notification.ts')).chatBridgeNotificationKinds,
   manifest: {
-    tags: ['collaboration', 'integrations'] as const,
+    tags: ['collaboration', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Chat bridge',
     requires: { plugins: ['threads'] },

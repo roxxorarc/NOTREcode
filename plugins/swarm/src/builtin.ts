@@ -1,5 +1,6 @@
 import { SwarmOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `swarm` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: a swarm spends one model turn per task and a workspace each, so it loads only when an installation
@@ -12,7 +13,7 @@ export const swarmBuiltin = {
   enabledByDefault: false,
   config: SwarmOptions,
   manifest: {
-    tags: ['agents', 'vcs'] as const,
+    tags: ['agents', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Swarm',
     // The plugins a swarm cannot work without. `backlog` and `workstream` are read only when a packet names an item or a

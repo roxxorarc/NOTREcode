@@ -1,5 +1,6 @@
 import { ThreadTitlesConfig } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `thread-titles` built-in entry, as data (see `@notrecode/drop/builtin`): the runtime builds the registry entry from
  * it, so this module imports no runtime code. On by default: with no model chosen and automatic titles at their default it does
@@ -13,7 +14,7 @@ export const threadTitlesBuiltin = {
   enabledByDefault: true,
   config: ThreadTitlesConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Generated titles',
     requires: { plugins: ['threads', 'models'] },

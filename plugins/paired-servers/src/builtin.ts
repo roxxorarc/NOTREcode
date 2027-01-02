@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Redacted } from 'effect'
 import { PairedServersOptions } from './settings.ts'
@@ -15,7 +16,7 @@ export const pairedServersBuiltin = {
   config: PairedServersOptions,
   machineSettings: ['servers'],
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Paired servers',
     hosts: ['web'] as const,

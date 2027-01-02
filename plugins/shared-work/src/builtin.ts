@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -13,7 +14,7 @@ export const sharedWorkBuiltin = {
   enabledByDefault: true,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Shared work',
     capabilities: { operations: ['sharedWork.*'] },

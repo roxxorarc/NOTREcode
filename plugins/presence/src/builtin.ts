@@ -1,5 +1,6 @@
 import { PresenceOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `presence` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default: setup does no I/O and starts no fiber; the leases table appears with the first heartbeat.
@@ -12,7 +13,7 @@ export const presenceBuiltin = {
   people: true as const,
   config: PresenceOptions,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Presence',
     // Names and pictures of who is here come from participants (`avatar-pictures.ts`), so it is enabled with presence.

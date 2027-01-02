@@ -3,6 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { notreCommandFor } from '@notrecode/runtime-contracts/notre-command'
 import { OwnerAuthorities } from '@notrecode/runtime-contracts/owner-authority'
 import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig, WebAppMount } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -20,7 +21,7 @@ export const webAuthBuiltin = {
   enabledByDefault: true,
   config: WebAuthOptions,
   manifest: {
-    tags: ['security', 'remote'] as const,
+    tags: ['security', 'remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Web sign-in',
     hosts: ['web'] as const,

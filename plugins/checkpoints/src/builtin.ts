@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const CheckpointsConfig = Schema.Struct({
@@ -21,7 +22,7 @@ export const checkpointsBuiltin = {
   // Every server surface that serves a project turns it on (`ServerStarts`): it reads the project's tree.
   startsOnServer: 'with-project' as const,
   config: CheckpointsConfig,
-  manifest: { area: 'data' as const, tags: ['vcs', 'storage'] as const, requires: { plugins: ['threads'] } },
+  manifest: { area: 'data' as const, tags: ['vcs', 'storage'] as const satisfies ReadonlyArray<PluginTag>, requires: { plugins: ['threads'] } },
   load: async (config: CheckpointsConfig) => {
     const { entryPlugin } = await import('./entry-plugin.ts')
     return [entryPlugin(config)]

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /** No settings yet: the bounds are fixed (`contracts.ts`). */
@@ -15,7 +16,7 @@ export const commentsBuiltin = {
   people: true as const,
   config: CommentsOptions,
   manifest: {
-    tags: ['ui', 'collaboration'] as const,
+    tags: ['ui', 'collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Comments',
     requires: { plugins: ['threads'] },

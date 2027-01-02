@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const SideChatConfig = Schema.Struct({
@@ -24,7 +25,7 @@ export const sideChatBuiltin = {
   config: SideChatConfig,
   liveSettings,
   manifest: {
-    tags: ['ui', 'agents'] as const,
+    tags: ['ui', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     requires: { plugins: ['threads', 'runs', 'agent-loop'] },
     capabilities: { operations: ['threads.side.*'] },

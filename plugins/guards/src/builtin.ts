@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const GuardsConfig = Schema.Struct({})
@@ -12,7 +13,12 @@ export const guardsBuiltin = {
   description: 'Guards: “done when” conditions a program checks with no model, from reads and clauses.',
   enabledByDefault: true,
   config: GuardsConfig,
-  manifest: { tags: ['agents'] as const, area: 'general' as const, name: 'Guards', capabilities: { operations: ['guards.*'] } },
+  manifest: {
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'Guards',
+    capabilities: { operations: ['guards.*'] },
+  },
   load: async (_config: GuardsConfig) => {
     const [{ guardsPlugin }, { provideSetup }, { FetchHttpClient }] = await Promise.all([
       import('./plugin.ts'),

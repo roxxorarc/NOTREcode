@@ -1,5 +1,6 @@
 import { HetznerComputeOptions } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `compute-hetzner` built-in entry, as data: provider `hetzner`, a Hetzner Cloud server per machine. */
 export const computeHetznerBuiltin = {
   id: 'compute-hetzner',
@@ -8,7 +9,7 @@ export const computeHetznerBuiltin = {
   profiles: ['server'] as const,
   config: HetznerComputeOptions,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Hetzner compute',
     requires: { plugins: ['compute'] },

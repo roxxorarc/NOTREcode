@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { type BackupConfig, backupOptionsOf, BackupConfig as config } from './settings.ts'
@@ -14,7 +15,7 @@ export const backupBuiltin = {
   enabledByDefault: true,
   config,
   manifest: {
-    tags: ['storage'] as const,
+    tags: ['storage'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     capabilities: { operations: ['installation.backup', 'installation.restore*'], permissions: ['fs'] as const },
   },

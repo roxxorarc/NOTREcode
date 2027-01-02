@@ -1,5 +1,6 @@
 import { EvalsOptions } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 export { EvalsOptions }
 
 /**
@@ -15,7 +16,7 @@ export const evalsBuiltin = {
   enabledByDefault: false,
   config: EvalsOptions,
   manifest: {
-    tags: ['agents', 'experimental'] as const,
+    tags: ['agents', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     name: 'Evals',
     area: 'advanced' as const,
     requires: { plugins: ['models'] },

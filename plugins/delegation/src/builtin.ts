@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { HandbackAdvice } from './handback-advice.ts'
 
@@ -95,7 +96,7 @@ export const delegationBuiltin = {
   config: DelegationConfig,
   liveSettings,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs', 'triggers'] },
     capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },

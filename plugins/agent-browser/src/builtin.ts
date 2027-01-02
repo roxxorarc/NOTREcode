@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /** What a thread's browser accepts beyond its own switch: the adapter it drives and where a profile may live. */
@@ -46,7 +47,7 @@ export const agentBrowserBuiltin = {
   personSettings: ['enabled'],
   manifest: {
     name: 'Browser',
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads'] },
     capabilities: { operations: ['browser.*'], permissions: ['process'] as const },

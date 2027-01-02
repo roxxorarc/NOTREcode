@@ -1,5 +1,6 @@
 import { PrStewardSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `pr-steward` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * Off by default: it wakes agents (model tokens) and runs `gh` on its own. Enable it with
@@ -12,7 +13,7 @@ export const prStewardBuiltin = {
   enabledByDefault: false,
   config: PrStewardSettings,
   manifest: {
-    tags: ['vcs', 'integrations', 'agents'] as const,
+    tags: ['vcs', 'integrations', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'PR steward',
     requires: { plugins: ['threads'] },

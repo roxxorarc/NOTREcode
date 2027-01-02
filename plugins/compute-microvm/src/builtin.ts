@@ -1,5 +1,6 @@
 import { MicrovmSettings } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `compute-microvm` built-in entry, as data: providers `microvm` (hosts you own) and `microvm-cloud` (when `cloud` is set). */
 export const computeMicrovmBuiltin = {
   id: 'compute-microvm',
@@ -9,7 +10,7 @@ export const computeMicrovmBuiltin = {
   exposes: ['compute.microvm.probe'],
   config: MicrovmSettings,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'MicroVM compute',
     requires: { plugins: ['compute'] },

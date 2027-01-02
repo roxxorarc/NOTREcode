@@ -1,5 +1,6 @@
 import { AgentsOptions } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 export { AgentsOptions }
 
 /**
@@ -14,7 +15,7 @@ export const agentsBuiltin = {
   enabledByDefault: true,
   config: AgentsOptions,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Agents',
     requires: { plugins: ['agent-loop', 'runs', 'config'] },

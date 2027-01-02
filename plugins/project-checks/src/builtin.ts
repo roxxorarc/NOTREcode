@@ -1,5 +1,6 @@
 import { ProjectChecksOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /** The `project-checks` built-in entry, as data. Off until enabled: checks run commands. */
 export const projectChecksBuiltin = {
   id: 'project-checks',
@@ -7,7 +8,7 @@ export const projectChecksBuiltin = {
   enabledByDefault: false,
   config: ProjectChecksOptions,
   manifest: {
-    tags: ['vcs', 'agents'] as const,
+    tags: ['vcs', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     name: 'Project checks',
     capabilities: { operations: ['checks.*'], permissions: ['process'] as const },

@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { SecretSharingOptions } from './settings.ts'
@@ -16,7 +17,7 @@ export const secretSharingBuiltin = {
   enabledByDefault: false,
   config: SecretSharingOptions,
   manifest: {
-    tags: ['security', 'remote'] as const,
+    tags: ['security', 'remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     name: 'Secret sharing',
     capabilities: {

@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect } from 'effect'
 import { HostOpenOptions } from './settings.ts'
 
@@ -16,7 +17,7 @@ export const hostOpenBuiltin = {
   enabledByDefault: true,
   config: HostOpenOptions,
   manifest: {
-    tags: ['ui', 'integrations'] as const,
+    tags: ['ui', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Open in editor',
     capabilities: { operations: ['machine.editors', 'machine.open', 'machine.openUrl'] },

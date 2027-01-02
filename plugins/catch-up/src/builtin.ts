@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const CatchUpOptions = Schema.Struct({})
@@ -12,7 +13,7 @@ export const catchUpBuiltin = {
   enabledByDefault: true,
   config: CatchUpOptions,
   manifest: {
-    tags: ['ui', 'collaboration'] as const,
+    tags: ['ui', 'collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Catch-up',
     requires: { plugins: ['threads'] },

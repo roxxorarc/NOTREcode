@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -14,7 +15,7 @@ export const multiplayerBuiltin = {
   people: true as const,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['collaboration', 'security'] as const,
+    tags: ['collaboration', 'security'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Multiplayer',
     capabilities: { operations: ['multiplayer.*'] },

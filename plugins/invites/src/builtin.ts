@@ -1,5 +1,6 @@
 import { InvitesOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Invitations into a thread (`invites.*`): a browser link for one person or anyone with the link, a viewer or a member
  * role, who joined, and a revocation that removes the guest grant before it ends anything else. It owns no policy: the
@@ -16,7 +17,7 @@ export const invitesBuiltin = {
   people: true as const,
   config: InvitesOptions,
   manifest: {
-    tags: ['collaboration', 'security'] as const,
+    tags: ['collaboration', 'security'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Invites',
     // The grant, the browser link and the rule that holds a guest to one thread.

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const PhoneBarItem = Schema.Literals(['files', 'outline', 'previous', 'next', 'definition', 'references', 'review'])
@@ -30,7 +31,7 @@ export const codeViewerBuiltin = {
   enabledByDefault: true,
   config: CodeViewerOptions,
   manifest: {
-    tags: ['ui', 'vcs'] as const,
+    tags: ['ui', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Code viewer',
     capabilities: { operations: ['viewer.*'] },

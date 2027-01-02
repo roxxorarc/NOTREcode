@@ -1,5 +1,6 @@
 import { TweetContextConfig } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `tweet-context` built-in entry, as data (see `@notrecode/drop/builtin`): the runtime builds the registry entry from
  * it, so this module imports no runtime code. Off by default: its three tools would sit in every agent's tool list, and
@@ -12,7 +13,7 @@ export const tweetContextBuiltin = {
   enabledByDefault: false,
   config: TweetContextConfig,
   manifest: {
-    tags: ['integrations', 'experimental'] as const,
+    tags: ['integrations', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Tweet context',
     requires: { plugins: ['artifacts'] },

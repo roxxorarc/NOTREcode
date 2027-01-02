@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const BranchMapConfig = Schema.Struct({
@@ -18,7 +19,7 @@ export const branchMapBuiltin = {
   enabledByDefault: true,
   config: BranchMapConfig,
   manifest: {
-    tags: ['ui', 'vcs'] as const,
+    tags: ['ui', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Branch map',
     capabilities: { operations: ['branchMap.read', 'branchMap.counts'] },

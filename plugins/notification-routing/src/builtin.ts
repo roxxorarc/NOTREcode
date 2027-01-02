@@ -1,5 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { NotificationInstallation, NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect, Option } from 'effect'
 import { NotificationRoutingConfig } from './settings.ts'
 
@@ -15,7 +16,7 @@ export const notificationRoutingBuiltin = {
   enabledByDefault: true,
   config: NotificationRoutingConfig,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     requires: { plugins: ['threads'] },
     capabilities: {

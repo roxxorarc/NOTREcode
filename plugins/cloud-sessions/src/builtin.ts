@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -19,7 +20,7 @@ export const cloudSessionsBuiltin = {
     }),
   }),
   manifest: {
-    tags: ['integrations', 'experimental'] as const,
+    tags: ['integrations', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Cloud sessions',
     requires: { plugins: ['tools', 'workspace'] },

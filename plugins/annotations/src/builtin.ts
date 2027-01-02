@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -24,7 +25,7 @@ export const annotationsBuiltin = {
   threadSettings: ['showSent'],
   pageSettings: ['showSent'],
   manifest: {
-    tags: ['ui', 'collaboration'] as const,
+    tags: ['ui', 'collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Annotations',
     requires: { plugins: ['threads'] },

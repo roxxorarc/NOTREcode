@@ -1,5 +1,6 @@
 import { SecretVaultsOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Read `secret:ALIAS` from the vault CLIs this machine has: the user's `secret` CLI, 1Password (`op`), Bitwarden
  * (`bw`), pass and Doppler. Off by default and read-only in v1: the plugin detects each CLI, checks that it is
@@ -13,7 +14,7 @@ export const secretVaultsBuiltin = {
   enabledByDefault: false,
   config: SecretVaultsOptions,
   manifest: {
-    tags: ['security', 'integrations'] as const,
+    tags: ['security', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     name: 'Secret vaults',
     // The backend seams (`secrets.backends`, `secrets.backend.*`) come from secret-stores; without it this plugin's

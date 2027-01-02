@@ -1,5 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { NotificationInstallation, NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Redacted } from 'effect'
@@ -20,7 +21,7 @@ export const inboxBuiltin = {
   // reads (`profiles.get`) do not narrow per-person rows the way `config.get` does.
   machineSettings: ['email'],
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     // The inbox observes runs.* and messages.send, so both must be in the same generation.
     requires: { plugins: ['threads', 'runs'] },

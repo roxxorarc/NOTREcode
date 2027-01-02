@@ -1,5 +1,6 @@
 import { WorkflowsConfig } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Workflows (`workflows.run`). On by default because nothing runs until someone asks for a workflow: no table is read
  * and no trigger exists before the call. Each step is a delegated subagent turn, so a run spends tokens only when it is
@@ -11,7 +12,7 @@ export const workflowsBuiltin = {
   enabledByDefault: true,
   config: WorkflowsConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs', 'delegation', 'triggers'], operations: ['agent.run'] },
     capabilities: { operations: ['workflows.run'] },

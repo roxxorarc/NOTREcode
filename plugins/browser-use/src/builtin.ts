@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 import { browseVersion } from './version.ts'
 
@@ -57,7 +58,7 @@ export const browserUseBuiltin = {
   } as const,
   manifest: {
     name: 'Browser use',
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads'] },
     capabilities: { operations: ['chrome.*'], permissions: ['process'] as const },

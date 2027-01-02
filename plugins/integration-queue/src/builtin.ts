@@ -1,5 +1,6 @@
 import { IntegrationQueueOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 const loadQueue = async (config: IntegrationQueueOptions) => {
   const { integrationQueuePlugin } = await import('./plugin.ts')
 
@@ -21,7 +22,7 @@ export const integrationQueueBuiltin = {
   enabledByDefault: true,
   config: IntegrationQueueOptions,
   manifest: {
-    tags: ['vcs', 'agents'] as const,
+    tags: ['vcs', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['runs', 'workspace'] },
     capabilities: { operations: ['integrations.*', 'landing.*'] },

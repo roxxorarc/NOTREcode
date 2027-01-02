@@ -2,6 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect, Schema } from 'effect'
 
 /** The kinds the settings registry shows. */
@@ -33,7 +34,7 @@ export const activityBuiltin = {
   enabledByDefault: true,
   config: ActivityConfig,
   manifest: {
-    tags: ['observability'] as const,
+    tags: ['observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     capabilities: { operations: ['activity.list', 'activity.scan'], permissions: ['fs'] as const },
   },

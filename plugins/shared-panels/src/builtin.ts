@@ -1,5 +1,6 @@
 import { SharedPanelsOptions } from './options.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `shared-panels` built-in entry, as data. On by default: a panel another plugin shares keeps what people set in it,
  * across reloads and devices, and nothing runs until a panel is opened.
@@ -10,7 +11,7 @@ export const sharedPanelsBuiltin = {
   enabledByDefault: true,
   config: SharedPanelsOptions,
   manifest: {
-    tags: ['ui'] as const,
+    tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Shared panels',
     capabilities: { operations: ['sharedPanels.*'] },

@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { builtin, type BuiltinPlugin } from '@notrecode/runtime/builtin-kit'
 import { Schema } from 'effect'
 
@@ -32,7 +33,7 @@ export const withConfigBuiltin = (
     enabledByDefault: options.enabledByDefault ?? true,
     config: ConfigPluginSettings,
     manifest: {
-      tags: ['ui'],
+      tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>,
       area: 'general',
       name: 'Settings and profiles',
       capabilities: { operations: ['config.*', 'profiles.*'] },

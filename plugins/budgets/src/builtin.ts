@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 import { BudgetsConfig } from './settings.ts'
@@ -16,7 +17,7 @@ export const budgetsBuiltin = {
   config: BudgetsConfig,
   personSettings: ['enabled', 'budgets', 'operations', 'askUpTo'],
   personStays: { enabled: 'money', budgets: 'money', operations: 'money', askUpTo: 'money' } as const,
-  manifest: { tags: ['agents', 'observability'] as const, area: 'advanced' as const, requires: { plugins: ['usage'] } },
+  manifest: { tags: ['agents', 'observability'] as const satisfies ReadonlyArray<PluginTag>, area: 'advanced' as const, requires: { plugins: ['usage'] } },
   // Imported lazily: a boot with budgets off never evaluates the plugin.
   notificationKinds: async () => (await import('./notification.ts')).budgetsNotificationKinds,
   load: async (config: BudgetsConfig) => {

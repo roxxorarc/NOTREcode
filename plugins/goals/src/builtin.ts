@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 const GoalsConfig = Schema.Struct({
@@ -46,7 +47,7 @@ export const goalsBuiltin = {
   enabledByDefault: true,
   config: GoalsConfig,
   manifest: {
-    tags: ['agents'] as const,
+    tags: ['agents'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs', 'triggers'] },
     capabilities: { operations: ['goals.*'] },

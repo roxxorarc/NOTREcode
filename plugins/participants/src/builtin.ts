@@ -1,5 +1,6 @@
 import { ParticipantsOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `participants` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
  * On by default: setup does no I/O and scans nothing; `$USER` is read once and the tables appear with the first profile read.
@@ -10,7 +11,7 @@ export const participantsBuiltin = {
   enabledByDefault: true,
   config: ParticipantsOptions,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Participants',
     capabilities: {

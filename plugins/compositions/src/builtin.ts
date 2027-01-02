@@ -1,5 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Contributions } from '@notrecode/runtime-contracts/contributions'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 import { offeredBlocks } from './blocks.ts'
@@ -19,7 +20,7 @@ export const compositionsBuiltin = {
   config: Schema.Struct({}),
   personSettings: ['enabled'],
   manifest: {
-    tags: ['experimental'] as const,
+    tags: ['experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'plugins' as const,
     name: 'Compositions',
     // `operations.list` and `operations.explain` are what its Operations panel reads (the runtime's registry, not this

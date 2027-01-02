@@ -14,6 +14,7 @@
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
     "@notrecode/pr-cockpit": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

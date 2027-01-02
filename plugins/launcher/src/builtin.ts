@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -9,7 +10,7 @@ export const launcherBuiltin = {
   description: "The new tab's launcher: a strip's + opens a list of the panels this page can open, with a search; off, + opens a new thread.",
   enabledByDefault: true,
   config: Schema.Struct({}),
-  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'New tab launcher', capabilities: { operations: [] } },
+  manifest: { tags: ['ui'] as const satisfies ReadonlyArray<PluginTag>, area: 'general' as const, name: 'New tab launcher', capabilities: { operations: [] } },
   load: async () => {
     const { launcherPlugin } = await import('./plugin.ts')
     return [launcherPlugin()]

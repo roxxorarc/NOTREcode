@@ -1,5 +1,6 @@
 import { DiscoverySettings, type DiscoveryOptions } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `federation-discovery` built-in entry, as data (`discovery.*`). Off by default: nothing is published until the
  * installation lists the kinds it offers in `federation-discovery.publish`, and nothing is searched until a peer url is in
@@ -12,7 +13,7 @@ export const federationDiscoveryBuiltin = {
   enabledByDefault: false,
   config: DiscoverySettings,
   manifest: {
-    tags: ['remote', 'experimental'] as const,
+    tags: ['remote', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Federation discovery',
     capabilities: { operations: ['discovery.*'] },

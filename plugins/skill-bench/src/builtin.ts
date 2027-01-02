@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Schema } from 'effect'
 
 /**
@@ -11,7 +12,7 @@ export const skillBenchBuiltin = {
   enabledByDefault: false,
   config: Schema.Struct({}),
   manifest: {
-    tags: ['agents', 'experimental'] as const,
+    tags: ['agents', 'experimental'] as const satisfies ReadonlyArray<PluginTag>,
     name: 'Skill bench',
     area: 'advanced' as const,
     requires: { plugins: ['models', 'evals', 'skills'] },

@@ -1,5 +1,6 @@
 import { RelayOptions } from './config.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * Phone and helper access through an end-to-end encrypted relay (`devices.*`, `relay.*`, and the pairing protocol's
  * `pairing.*`). Off by default, like Paseo's relay: it dials out to a third party. When on, `notre pair` mints pairing
@@ -15,7 +16,7 @@ export const relayBuiltin = {
   enabledByDefault: false,
   config: RelayOptions,
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Relay',
     requires: { plugins: ['pairing'] },

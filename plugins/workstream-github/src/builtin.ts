@@ -1,5 +1,6 @@
 import { WorkstreamGithubOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `workstream-github` built-in entry, as data. Off by default: it writes to a real repository, so a person turns it
  * on and names the repository (`plugins.builtin['workstream-github'].config.repo`).
@@ -10,7 +11,7 @@ export const workstreamGithubBuiltin = {
   enabledByDefault: false,
   config: WorkstreamGithubOptions,
   manifest: {
-    tags: ['collaboration'] as const,
+    tags: ['collaboration'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'GitHub Issues',
     requires: { plugins: ['workstream'] },

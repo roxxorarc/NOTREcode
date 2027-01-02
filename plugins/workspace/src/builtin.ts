@@ -1,3 +1,4 @@
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema, SchemaTransformation } from 'effect'
 
@@ -70,7 +71,7 @@ export const workspaceBuiltin = {
   machineSettings: ['workspacesDirectory'],
   manifest: {
     area: 'general' as const,
-    tags: ['vcs'] as const,
+    tags: ['vcs'] as const satisfies ReadonlyArray<PluginTag>,
     requires: { plugins: ['threads', 'tools'] },
     capabilities: { operations: ['workspaces.*', 'vcs.*', 'thread.*', 'projects.*'] },
   },

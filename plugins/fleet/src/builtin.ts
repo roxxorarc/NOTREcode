@@ -1,5 +1,6 @@
 import { FleetSettings } from './settings.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * The `fleet` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). Off by
  * default and hosted by the server profile only: its coordinator binds a port workers dial, which a one-shot command
@@ -42,7 +43,7 @@ export const fleetBuiltin = {
     'processListWaitMs',
   ],
   manifest: {
-    tags: ['remote'] as const,
+    tags: ['remote'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Fleet',
     capabilities: { operations: ['fleet.*', 'tests.*'], permissions: ['net', 'process'] as const },

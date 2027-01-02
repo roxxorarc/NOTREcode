@@ -1,6 +1,7 @@
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Redacted } from 'effect'
@@ -31,7 +32,7 @@ export const tracingBuiltin = {
   enabledByDefault: false,
   config: TracingSettings,
   manifest: {
-    tags: ['observability'] as const,
+    tags: ['observability'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'data' as const,
     capabilities: { operations: ['traces.*', 'analytics.*', 'runs.inspect'], permissions: ['net', 'secrets'] as const },
   },

@@ -1,5 +1,6 @@
 import { WebMcpOptions } from './contracts.ts'
 
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 /**
  * WebMCP (`webmcp.page`, `page.tools`, `page.call`): the web UI registers the exposed operations and its page actions as
  * tools on `document.modelContext`, so an agent in the browser drives the real app; `page.tools`/`page.call` let the CLI
@@ -20,7 +21,12 @@ export const webmcpBuiltin = {
     'WebMCP: agents in the browser call the exposed operations and the page actions (panels, threads, settings, palette) as tools of the web UI; `notre page tools` drives an open page from outside the browser.',
   enabledByDefault: false,
   config: WebMcpOptions,
-  manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, name: 'WebMCP', capabilities: { operations: ['webmcp.*', 'page.*'] } },
+  manifest: {
+    tags: ['ui', 'agents'] as const satisfies ReadonlyArray<PluginTag>,
+    area: 'general' as const,
+    name: 'WebMCP',
+    capabilities: { operations: ['webmcp.*', 'page.*'] },
+  },
   // The plugin is imported only when the entry is enabled: a deployment that turns WebMCP off never evaluates it.
   load: async (config: typeof WebMcpOptions.Type) => [(await import('./index.ts')).makeWebMcpPlugin(config)],
 }

@@ -1,4 +1,5 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { FederationSettings } from '@notrecode/federation/settings'
 import { Effect, Layer, Option, Schema } from 'effect'
@@ -24,7 +25,7 @@ export const teamBuiltin = {
   // A thread may switch its own commit trailer off: Settings writes it, config.resolve reads it.
   threadSettings: ['commitTrailers'],
   manifest: {
-    tags: ['collaboration', 'vcs'] as const,
+    tags: ['collaboration', 'vcs'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'general' as const,
     name: 'Team',
     requires: { plugins: ['threads', 'members', 'federation'] },

@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { Effect } from 'effect'
 import { TailscaleOptions } from './options.ts'
 
@@ -16,7 +17,7 @@ export const tailscaleBuiltin = {
   enabledByDefault: false,
   config: TailscaleOptions,
   manifest: {
-    tags: ['remote', 'integrations'] as const,
+    tags: ['remote', 'integrations'] as const satisfies ReadonlyArray<PluginTag>,
     area: 'advanced' as const,
     name: 'Tailscale',
     capabilities: { operations: ['tailscale.*'], permissions: ['process'] as const },
