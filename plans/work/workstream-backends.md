@@ -322,3 +322,7 @@ unwanted flood in practice, and that the custom domain leaves the zone's wildcar
 ### Earlier decisions
 
 - OW12. Workstream follow-ups: plugin named `workstream`, schema-checked markdown, derived changelog, context-column cards, landing queue consumer — owner 2026-12-07 00:00 (queue D), VISION 8.9–8.10 (the hierarchy and recap), `DECIDED` (owner)
+
+## Left by the board sort of 2 Jan 2027
+
+- [ ] The board reads plan files from the project's working copy (`workingFiles` in `plugins/workstream/src/repo.ts`): a checkout behind main still shows the lines of a plan main deleted. Read them at `trunk()`, the newest landed main, as `landed` does; the working copy only without one. Size M: a read at a revision, a test with a deleted plan, a hint when it is missing (orchestrator) ^brdtrnk5
